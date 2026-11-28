@@ -1,0 +1,5 @@
+# build output
+HallowDoctor.exe
+tests/DoctorTests.exe
+snaps/
+package/HallowDoctor.exe

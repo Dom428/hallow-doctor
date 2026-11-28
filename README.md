@@ -1,0 +1,139 @@
+# Hallow Doctor
+
+A crash and PC-health checkup in plain words. It turns the by-hand blue-screen investigation - event log 1001 / 41 / 6008, WHEA,
+minidumps, `cdb -z dump -c "!analyze -v"`, `lm n` across every dump, recent kernel driver installs, Windows Memory Diagnostic, BIOS
+and RAM speed - into one window, and says what the crashes have in common.
+
+Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
+Windows.
+
+## Features
+
+- **Crashes** - a timeline of blue screens (event 1001: code + 4 parameters + dump file; event 41's code as a fallback) and
+  unexpected shutdowns (41 / 6008 with no bugcheck: *"No dump: power loss or hard freeze"*, or *"power button held"* when 41 says
+  so). The events of one restart become one incident. Each code is explained from a built-in table (0x0A, 0x19, 0x1A, 0x1E, 0x24,
+  0x3B, 0x4E, 0x50, 0x7A, 0x7B, 0x7E, 0x7F, 0x8E, 0x9F, 0xA0, 0xBE, 0xC2, 0xC4, 0xC5, 0xD1, 0xE2, 0xED, 0xEF, 0xF4, 0xFC, 0x101,
+  0x109, 0x116, 0x117, 0x119, 0x124, 0x133, 0x139, 0x13A, 0x154; `0x1000007E`-style codes are normalised). App crashes
+  (Application 1000) are optional.
+- **Dumps** - *Copy crash dumps* copies `C:\Windows\Minidump\*.dmp` to `%LOCALAPPDATA%\HallowDoctor\dumps` through the elevated
+  helper (one UAC prompt, only when you click). If `cdb.exe` (Windows SDK Debugging Tools) is installed, each dump is analysed:
+  `cdb -z <dump> -y <symbols> -c "!analyze -v; .echo HALLOW_LM_BEGIN; lm n; .echo HALLOW_LM_END; q"` - read only, below-normal
+  priority, a time limit (5 min, 15 with symbol download), stdin closed. Extracted: `BUGCHECK_CODE`, the bugcheck name and
+  parameters, `MODULE_NAME` / `IMAGE_NAME` / `IMAGE_VERSION`, `SYMBOL_NAME`, `FAILURE_BUCKET_ID`, `PROCESS_NAME`, the top of
+  `STACK_TEXT`, the crash time, every loaded module and the recently unloaded ones. cdb's output is cached per dump in
+  `%LOCALAPPDATA%\HallowDoctor\analysis`. Without cdb, the page explains how to get it (winget command to copy, or the SDK
+  installer) - Hallow Doctor downloads nothing itself.
+- **Symbols** - with *Let cdb download Microsoft's public symbols* on (default), the symbol path is
+  `srv*%LOCALAPPDATA%\HallowDoctor\symbols*https://msdl.microsoft.com/download/symbols` (first analysis only; a few hundred MB). Off:
+  local stores only, no network - module names (what the pattern finder needs) still work, function names may be missing. An
+  existing WinDbg cache (`C:\ProgramData\Dbg\sym`) is used as an extra local store.
+- **Windows vs third-party** - a built-in list of Windows' inbox kernel modules (also matching the 12-character truncated names
+  of the unloaded list), then the file on this PC (System32\drivers, System32, DriverStore): company name and embedded Authenticode
+  signer ("Microsoft" in the version info but signed by someone else = third-party). Not found = third-party, "not on this PC any
+  more". Known drivers get a vendor and a kind with a risk weight: emulator hypervisors (BlueStacks, LDPlayer, VirtualBox, VMware
+  ...), anti-cheat (ACE, EAC, BattlEye, Vanguard, Denuvo, Ricochet ...), VPN / network filters (NordVPN, WireGuard / Wintun,
+  OpenVPN TAP / DCO, WinDivert ...), low-level hardware access (WinRing0, RTCore64, ASUS / Gigabyte / MSI I/O ...), security
+  filters, virtual audio, graphics, network adapters, chipset.
+- **Patterns** - across all analysed dumps: third-party drivers loaded in **every** crash, **only sometimes**, **recently unloaded
+  in every crash** (anti-cheat that comes and goes with a game), on the **crashing stack** / faulting, and kernel drivers
+  **installed in the 2 weeks before the first crash** (System 7045). Verdicts, ranked, each "Likely" / "Possible" / "Weak hint":
+  - *The hardware reported errors -> hardware* (fatal WHEA or 0x124; corrected WHEA only = weaker)
+  - *The same third-party driver is on the stack -> that driver*
+  - *Corruption in Windows' own code across different places -> RAM or a driver* - with the drivers to look at first and an honest
+    note about a passed memory test
+  - *Unexpected shutdowns without a dump -> power or a hard freeze*
+  - *Kernel drivers installed shortly before the first crash* (timing alone proves nothing)
+- **Health** - RAM: sticks, configured vs rated speed (rated read from the part number: G.Skill, Corsair, Kingston, Crucial,
+  TeamGroup, ADATA) with an EXPO / XMP hint; Windows Memory Diagnostic's last result (MemoryDiagnostics-Results 1101 / 1201) and
+  *Schedule memory test*; BIOS version / date / board (old = more than a year); disks (MSFT_PhysicalDisk health; reliability counters
+  where readable; NVMe's own SMART / health log: temperature, % used, spare, media errors, power-on hours, unsafe shutdowns); WHEA
+  errors; Reliability Monitor's stability index; kernel drivers installed in the last 30 days.
+- **Next steps** - a checklist from the findings: copy / analyse dumps, get cdb, remove or update each suspect driver (*Open in
+  Hallow Uninstall* when it's installed; a suspect that's already gone is ticked), test the RAM, EXPO / XMP, update an old BIOS,
+  hardware settings for WHEA, back up a failing disk, power for hard shutdowns, clean-install a graphics driver on the stack,
+  **Driver Verifier as text only** (with this PC's installed suspects filled in, anti-cheat left out, and `verifier /reset`), and
+  "change one thing at a time".
+- **Report** - Markdown / plain text to save or copy: summary, timeline, each dump's analysis, verdicts and driver tables, health,
+  the checklist. User folders, the user name, the PC's name, UNC paths and e-mail addresses are scrubbed.
+
+## What needs admin, and why
+
+| What | Admin? | Why |
+|---|---|---|
+| Event logs (System, Application) | no | readable by every user |
+| Copying `C:\Windows\Minidump\*.dmp` | **yes - one UAC prompt, only when you click** | the folder is readable by administrators only |
+| Running cdb on the copies | no | they're in your own folder |
+| BIOS, RAM, disk health, NVMe health log, stability index | no | WMI / a query-only disk handle |
+| `MSFT_StorageReliabilityCounter` (SATA temperature / wear) | yes | Windows only lets administrators read it; Hallow Doctor shows "needs admin" instead of asking (run it as administrator to see them) |
+| Windows Memory Diagnostic | Windows asks | it's Windows' own `mdsched.exe`; you then choose "restart now" or "next time" |
+
+**The elevated helper** (`HallowDoctor.exe --helper <plan.json> <sha256>`, started with `runas`): it accepts a task list only from
+`%LOCALAPPDATA%\HallowDoctor\plans`, only if its SHA-256 matches the hash on its command line, and knows exactly one task,
+`copy-minidumps`. It works out both folders itself (the list can't redirect them), copies only `*.dmp` files directly inside
+`%WINDIR%\Minidump` with plain names (no subfolders, no links), refuses a destination that's a junction, never overwrites a
+different file, deletes nothing (only its own unfinished `.part`), and writes `<plan>.result.json`. The app removes the plan and
+result afterwards. If Hallow Doctor already runs as administrator, it copies directly without the helper. Over-the-shoulder
+elevation with a *different* admin account isn't supported (that account's `%LOCALAPPDATA%` differs; the helper refuses).
+
+## Family
+
+- Pipe `HallowFamily.Doctor.<user>` (this user only, never the network) and `HallowDoctor.exe --cmd <line>`: `ping`, `status`,
+  `open [crashes|dumps|patterns|health|steps|report|settings]`, `menu`, `invoke <id>` (the pages + `refresh`), `quit` (refused with
+  `error busy` while dumps are copied or analysed).
+- `status.json` in `%APPDATA%\HallowDoctor`: counts and states only - `blueScreens`, `unexpectedShutdowns`, `daysBack`,
+  `lastBlueScreen`, `dumpsCopied`, `dumpsAnalysed`, `cdbInstalled`, `suspectDrivers`, `verdict` (`windows-own` / `same-driver` /
+  `hardware` / `power` / `recent` / `none`), `confidence`, `wheaErrors`, `memTest` (`pass` / `fail` / `none`), `healthWarnings`,
+  `openSteps`, `loading`, `busy`, `look`, `lastCrash`. Never a driver, dump, code, path or name.
+- `theme.json` light / dark + the Hallow accent (own accent: sky blue `#8EC5F2`); crash reports in `%APPDATA%\HallowDoctor\crashes`
+  with paths and registry keys scrubbed; updates from GitHub releases of `Dom428/hallow-doctor` (asks first, checks SHA-256).
+- Per-monitor DPI v2 manifest (`asInvoker`); icons from the siblings' `Icons.g.cs` (`tools\gen-icons.ps1`); app icon
+  `tools\make-icon.ps1`.
+
+**What Hallow Hub needs** (not done here): add `"Doctor"` to `Family.Newer` and `Family.Windowed` (no tray; it starts with its window),
+the FamilyPage icon `stethoscope` (or `heart-pulse`), the description "A crash and PC-health checkup in plain words", the status fields
+`running b, blueScreens n, unexpectedShutdowns n, dumpsAnalysed n, verdict s, openSteps n, busy b` (a card could show "4 blue screens -
+likely RAM or a driver"), and `Doctor` in `WithSettings` (its pipe takes `open settings`).
+
+**What Hallow Setup needs**: a `HallowApp { Name = "Doctor", Icon = "stethoscope", Desc = "A crash and PC-health checkup in plain
+words - blue screens explained, dumps analysed, patterns found" }`, `NoTray` true (windowed). Its uninstall should ask `--cmd quit`
+first and, on `error busy`, tell the user to wait. Exe: `%LOCALAPPDATA%\Programs\Hallow Doctor\HallowDoctor.exe`. Its own
+uninstaller asks whether to keep the copied dumps / analysis / symbols (`%LOCALAPPDATA%\HallowDoctor`). Hallow Doctor's *Open in
+Hallow Uninstall* looks for `%LOCALAPPDATA%\Programs\Hallow Uninstall\HallowUninstall.exe` and talks to its pipe (`open installed`).
+
+## Honest limits
+
+- **It's not WinDbg.** It runs `!analyze -v` and `lm n` and reads what they print. No pool / memory inspection, no `!thread`, no
+  `.cxr` walks, no driver-verifier triage, no full or kernel memory dumps (only small minidumps from `C:\Windows\Minidump`).
+  `!analyze`'s "faulting module" is where the crash was *noticed*, which for memory corruption is usually not the culprit.
+- **Verdicts are patterns, not proof.** "Loaded in every crash" is true of dozens of drivers on most PCs; the risk categories order
+  them by how often that *kind* of driver causes trouble, not by evidence against that specific driver. Two or three crashes are a
+  small sample.
+- **RAM rated speed** comes from part-number patterns of common brands; other sticks show "can't tell". Windows Memory Diagnostic is
+  a basic test - Hallow Doctor says so.
+- **SATA / USB disk temperature and wear** need admin (reliability counters); NVMe's own log doesn't. SMART attributes of SATA
+  drives (reallocated sectors etc.) aren't read.
+- **cdb** must be installed by you (Windows SDK > Debugging Tools for Windows). The Store's WinDbg app has no usable `cdb.exe` path.
+  With symbol download on, cdb contacts Microsoft's symbol server the first time.
+- **Event log retention**: if Windows was reinstalled or the System log was cleared / wrapped, older crashes are gone.
+- Windows writes minidumps only when *Startup and Recovery* is set to keep them; a hard power loss writes nothing.
+
+## Build and test
+
+```
+.\build.ps1            # HallowDoctor.exe
+.\build.ps1 -Tests     # + tests\DoctorTests.exe
+tests\DoctorTests.exe  # runs in %TEMP%\HallowDoctorTest<pid> (HALLOW_DOCTOR_TESTDIR); never asks for admin
+HallowDoctor.exe --snap snaps   # PNGs of every page, dark + light, 1200 / 880 px, from a made-up PC
+HallowDoctor.exe --probe        # developer check: read-only counts and codes from this PC
+```
+
+Tests cover the bugcheck table, event parsing (made-up System-log events in the exact XML format Windows writes, plus 1001 legacy /
+no-dump variants, 41 with the power button, 6008 binary and localized text, WHEA, app crashes), cdb output parsing (four made-up
+`!analyze -v` + `lm n` outputs in cdb's exact layout - `tests\fixtures`), Windows-vs-third-party classification, the pattern finder on
+the four made-up crashes (a fictional emulator hypervisor, anti-cheat and VPN drivers in every crash; "Windows' own code" verdict),
+health parsers, next steps, report scrubbing, the helper protocol (test mode, fake Minidump, tampered / outside / unknown task lists
+refused), and pipe / status (counts only). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
+
+An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal
+run; turn it on for one run by naming a dump: `set HALLOW_DOCTOR_LIVE_DUMP=C:\path\to\some.dmp` then `tests\DoctorTests.exe`.

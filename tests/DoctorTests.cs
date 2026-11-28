@@ -1,0 +1,422 @@
+// Hallow Doctor tests. Strict rules: nothing on this PC is changed. HALLOW_DOCTOR_TESTDIR = %TEMP%\HallowDoctorTest<pid>, so every file
+// the app writes goes there; the real event log / WMI / driver files are never read (their readers refuse in test mode - the
+// parsers run on made-up fixtures in the exact format of real System-log events and real cdb output: a fictional PC with invented
+// drivers, times and addresses, nothing from any real PC). The dump-copy helper runs only WITHOUT an admin prompt, on a fake
+// Minidump folder. The one optional live check is OFF unless HALLOW_DOCTOR_LIVE_DUMP names a .dmp file: then cdb runs read-only on
+// that dump, with symbols from the existing local cache only (never a symbol server). It is never part of the default run.
+// The test folder is removed file by file at the end (never a recursive delete).
+//   tests\DoctorTests.exe
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace HallowDoctor.Tests
+{
+    public static class Run
+    {
+        static int pass, fail, skipped;
+        static void Ok(bool c, string name) { if (c) { pass++; Console.WriteLine("ok   " + name); } else { fail++; Console.WriteLine("FAIL " + name); } }
+        static void Skip(string name) { skipped++; Console.WriteLine("skip " + name); }
+        static string Dir, Fix;
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            if (args.Contains("--helper")) return Program.Main(args);   // the test-mode helper is this exe again (no admin prompt)
+            Dir = Path.Combine(Path.GetTempPath(), "HallowDoctorTest" + Process.GetCurrentProcess().Id);
+            Environment.SetEnvironmentVariable("HALLOW_DOCTOR_TESTDIR", Dir);
+            Environment.SetEnvironmentVariable("HALLOW_SYSTEM_LIGHT", "0");
+            Directory.CreateDirectory(Dir);
+            Demo.Teach();   // the fixtures' fictional products (VirtuaBox, GuardRail, PacketShield ...) get a vendor and a kind
+            Fix = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Process.GetCurrentProcess().MainModule.FileName)), "fixtures");
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            Program.LoadTheme(app);
+            try
+            {
+                Ok(Paths.TestMode && Paths.Dir == Dir && Paths.Inside(Paths.Dumps, Dir) && Paths.Inside(Paths.Minidump, Dir), "test mode is on (data, dumps, the 'Minidump' folder all in the temp folder)");
+                Ok(Directory.Exists(Fix), "fixtures found");
+                Safety();
+                BugcheckTable();
+                EventParsing();
+                CdbParsing();
+                Classification();
+                PatternsOnFixtures();
+                HealthParsers();
+                StepsAndReport();
+                Scrubbing();
+                HelperProtocol();
+                PipeAndStatus();
+                LiveCdb();
+            }
+            catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
+            Family.Stopping = true;
+            Cleanup();
+            Console.WriteLine();
+            Console.WriteLine(pass + " passed, " + fail + " failed" + (skipped > 0 ? ", " + skipped + " skipped" : ""));
+            return fail == 0 ? 0 : 1;
+        }
+
+        static void Cleanup()
+        {
+            try
+            {
+                var root = Path.GetFullPath(Dir);
+                if (!Path.GetFileName(root).StartsWith("HallowDoctorTest") || !Paths.Inside(root, Path.GetTempPath())) return;
+                foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) if (Paths.Inside(f, root)) try { File.Delete(f); } catch { }
+                foreach (var d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length)) if (Paths.Inside(d, root)) try { Directory.Delete(d, false); } catch { }
+                Directory.Delete(root, false);
+            }
+            catch { }
+        }
+        static bool Pump(Func<bool> until, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!until() && sw.ElapsedMilliseconds < ms)
+            {
+                var f = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => f.Continue = false));
+                Dispatcher.PushFrame(f); Thread.Sleep(10);
+            }
+            return until();
+        }
+        static string Fx(string name) { return File.ReadAllText(Path.Combine(Fix, name)); }
+        static bool Throws(Action a) { try { a(); return false; } catch (InvalidOperationException) { return true; } }
+        static string Ev(string provider, int id, int level, string utc, string data) { return "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='" + provider + "'/><EventID>" + id + "</EventID><Level>" + level + "</Level><TimeCreated SystemTime='" + utc + "'/></System>" + data + "</Event>"; }
+
+        static List<DumpAnalysis> FixtureDumps()
+        {
+            var l = new List<DumpAnalysis>();
+            for (int i = 1; i <= 4; i++) l.Add(CdbParse.Parse(Fx("dump" + i + ".cdb.txt"), "dump" + i + ".dmp"));
+            return l;
+        }
+
+        // the files the drivers would be: everything third-party is "installed" except the emulator's, which was removed
+        class Facts : IFileFacts
+        {
+            public bool Find(string image, out string company, out string signer)
+            {
+                company = signer = null;
+                if (image.StartsWith("vbxhv", StringComparison.OrdinalIgnoreCase)) return false;
+                if (image.Equals("msinbox.sys", StringComparison.OrdinalIgnoreCase)) { company = "Microsoft Corporation"; return true; }
+                if (image.Equals("contoso.sys", StringComparison.OrdinalIgnoreCase)) { company = "Microsoft Corporation"; signer = "Contoso Ltd"; return true; }
+                company = "Some Vendor"; return true;
+            }
+        }
+
+        // ================================================================ safety basics
+        static void Safety()
+        {
+            Ok(Throws(() => new RealEvents()), "the real event log reader refuses to exist in test mode");
+            Ok(Throws(() => new RealHealth()), "the real WMI / disk reader refuses to exist in test mode");
+            Ok(Throws(() => new RealFileFacts()), "the real driver-file reader refuses to exist in test mode");
+            Ok(Throws(() => new ElevatedLauncher().Run("x.exe", "p", "s")), "the admin-prompt launcher refuses in test mode (never asks for UAC)");
+            var sp = Cdb.SymbolPath(true, Path.Combine(Dir, "sym"), null);
+            Ok(!sp.Contains("http") && sp.StartsWith("srv*"), "symbol path never has a server in test mode, even with download on: " + sp.Replace(Dir, "<test>"));
+            Ok(Cdb.Arguments("a.dmp", "srv*x").Contains("-z \"a.dmp\"") && Cdb.Commands.Contains("!analyze -v") && Cdb.Commands.Contains("lm n") && Cdb.Commands.EndsWith("q"), "cdb runs !analyze -v and lm n, then quits");
+            var verifierStep = NextSteps.VerifierText;
+            Ok(verifierStep.Contains("verifier /reset") && verifierStep.Contains("never turns it on"), "Driver Verifier: instructions only, with how to turn it off");
+        }
+
+        // ================================================================ bugchecks
+        static void BugcheckTable()
+        {
+            foreach (var c in new uint[] { 0x3B, 0xBE, 0x7E, 0x50, 0x0A, 0x1A, 0xD1, 0x124, 0x133, 0x139, 0x9F, 0xEF, 0x1E, 0x101, 0x116, 0xC2, 0x154 })
+            {
+                var b = Bugchecks.Get(c);
+                Ok(b.Known && b.Plain.Length > 20 && b.Causes.Length > 10 && b.Name.Length > 3, "bugcheck " + Bugchecks.Hex(c) + " = " + b.Name + " in plain words");
+            }
+            Ok(Bugchecks.Get(0x124).Kind == "hardware" && Bugchecks.Get(0x3B).Kind == "memory" && Bugchecks.Get(0xD1).Kind == "driver", "kinds: 0x124 hardware, 0x3B memory, 0xD1 driver");
+            Ok(Bugchecks.Normalize(0x1000007E) == 0x7E && Bugchecks.Hex(0x1000008E) == "0x8E", "0x1000007E = 0x7E (64-bit parameter flag)");
+            uint v; Ok(Bugchecks.TryParseAny("59", out v) && v == 0x3B && Bugchecks.TryParseAny("0x3b", out v) && v == 0x3B && Bugchecks.TryParseHex("0000007e", out v) && v == 0x7E, "parse decimal (event 41) and hex codes");
+            Ok(!Bugchecks.Get(0xABCDE).Known && Bugchecks.Get(0xABCDE).Name.Contains("0xABCDE"), "unknown code: honest fallback");
+        }
+
+        // ================================================================ events
+        static void EventParsing()
+        {
+            var f = EventParse.Collect(FakeEvents.FromFolder(Path.Combine(Fix, "events")).Docs);
+            Ok(f.BlueScreens == 4, "fixture: 4 blue screens (got " + f.BlueScreens + ")");
+            var codes = f.Incidents.Where(i => i.BlueScreen).OrderBy(i => i.Time).Select(i => Bugchecks.Hex(i.Code)).ToList();
+            Ok(string.Join(",", codes) == "0x3B,0x3B,0xBE,0x7E", "fixture: codes in order 0x3B, 0x3B, 0xBE, 0x7E (" + string.Join(",", codes) + ")");
+            Ok(f.HardShutdowns == 1, "fixture: 1 unexpected shutdown without a bugcheck (41 code 0 + 6008)");
+            var hard = f.Incidents.First(i => !i.BlueScreen);
+            Ok(hard.Words.Contains("No dump: power loss or hard freeze") && hard.Has41 && hard.Has6008 && hard.LastRunning.HasValue, "hard shutdown wording + 6008 last-running time from its binary");
+            Ok(f.Incidents.Where(i => i.BlueScreen).All(i => i.DumpFile != null && i.DumpFile.EndsWith(".dmp") && !i.DumpFile.Contains("\\") && i.Params.Length == 4), "each blue screen: dump file name only (no path) + 4 parameters");
+            Ok(f.Incidents.Where(i => i.BlueScreen).All(i => i.Has41 && i.Has1001), "41 + 6008 + 1001 of one restart grouped into one incident");
+            Ok(!f.Incidents.Any(i => i.Code == 0 && i.BlueScreen), "MemoryDiagnostics-Schedule's own event 1001 is not a blue screen");
+            Ok(f.Drivers.Count > 10 && f.Drivers.Any(d => d.ImageFile == "vbxhv.sys" && d.Kernel) && f.Drivers.All(d => !d.ImageFile.Contains("\\")), "7045 kernel driver installs: file names only (vbxhv.sys among them; " + f.Drivers.Count + " read, e.g. " + string.Join(" ", f.Drivers.Take(3).Select(d => d.ImageFile)) + ")");
+            Ok(f.LastMemTest != null && f.LastMemTest.Passed == true && f.LastMemTest.BadPages == 0, "Windows Memory Diagnostic 1101/1201: pass, 0 bad pages");
+
+            // variants
+            var legacy = Ev("BugCheck", 1001, 2, "2025-03-01T10:00:00Z", "<EventData><Data>The computer has rebooted from a bugcheck.  The bugcheck was: 0x1000007e (0xffffffffc0000005, 0xfffff80312345678, 0xffffd000a1b2c3d4, 0xffffd000a1b2c000). A dump was saved in: C:\\Windows\\MEMORY.DMP. Report Id: 030125-12345-01.</Data></EventData>");
+            var nodump = Ev("Microsoft-Windows-WER-SystemErrorReporting", 1001, 2, "2025-03-02T10:00:00Z", "<EventData><Data Name='param1'>0x00000133 (0x0000000000000001, 0x0000000000001e00, 0xfffff8001a2fb320, 0x0000000000000000)</Data><Data Name='param2'></Data><Data Name='param3'>abc</Data></EventData>");
+            var p41 = Ev("Microsoft-Windows-Kernel-Power", 41, 1, "2025-03-03T10:00:00Z", "<EventData><Data Name='BugcheckCode'>0</Data><Data Name='PowerButtonTimestamp'>133800000000000000</Data><Data Name='LongPowerButtonPressDetected'>true</Data></EventData>");
+            var e6008 = Ev("EventLog", 6008, 2, "2025-03-04T10:00:00Z", "<EventData><Data>9:58:01 AM</Data><Data>\u200E3/\u200E4/\u200E2025</Data><Data></Data><Data></Data><Data>1</Data><Data></Data><Data></Data></EventData>");
+            var whea = Ev("Microsoft-Windows-WHEA-Logger", 19, 3, "2025-03-05T10:00:00Z", "<EventData><Data Name='ErrorSource'>1</Data></EventData>") + Ev("Microsoft-Windows-WHEA-Logger", 18, 2, "2025-03-05T11:00:00Z", "<EventData/>");
+            var ac = Ev("Application Error", 1000, 2, "2025-03-06T10:00:00Z", "<EventData><Data>game.exe</Data><Data>1.0</Data><Data>0</Data><Data>d3d12core.dll</Data></EventData>");
+            var v = EventParse.Collect(new[] { "<Events>" + legacy + nodump + p41 + e6008 + whea + ac + "</Events>" });
+            var lg = v.Incidents.FirstOrDefault(i => i.BlueScreen && i.Code == 0x7E);
+            Ok(lg != null && lg.DumpFile == "MEMORY.DMP" && lg.Params.Length == 4 && lg.ReportId == "030125-12345-01", "1001 legacy whole-sentence variant (0x1000007e -> 0x7E, MEMORY.DMP, report id)");
+            var nd = v.Incidents.FirstOrDefault(i => i.Code == 0x133);
+            Ok(nd != null && nd.DumpFile == null, "1001 without a saved dump");
+            var pb = v.Incidents.FirstOrDefault(i => !i.BlueScreen && i.Has41);
+            Ok(pb != null && pb.PowerButton && pb.Words.Contains("power button"), "41 with the power button held: its own wording");
+            var sh = v.Incidents.FirstOrDefault(i => i.Has6008 && !i.Has41);
+            Ok(sh != null && sh.LastRunning.HasValue && sh.LastRunning.Value.Hour == 9 && sh.LastRunning.Value.Day == 4, "6008 without binary: localized text with direction marks parsed");
+            Ok(v.Whea.Count == 2 && v.Whea.Count(w => w.Fatal) == 1, "WHEA: one corrected, one fatal");
+            Ok(v.AppCrashes.Count == 1 && v.AppCrashes[0].App == "game.exe" && v.AppCrashes[0].Module == "d3d12core.dll", "app crash 1000: app + module");
+            Ok(EventParse.ImageFile("\\??\\C:\\Program Files\\X\\drv.sys") == "drv.sys" && EventParse.ImageFile("\"C:\\a b\\svc.exe\" -k x") == "svc.exe" && EventParse.ImageFile("system32\\drivers\\wd\\KslD.sys") == "KslD.sys", "7045 image path -> file name");
+        }
+
+        // ================================================================ cdb output
+        static void CdbParsing()
+        {
+            var d = FixtureDumps();
+            var exp = new[] { new[] { "0x3B", "win32kfull", "win32kfull.sys", "AV_win32kfull!InternalRebuildHwndListForIMEClass", "chatapp.exe" },
+                new[] { "0x3B", "nt", "ntkrnlmp.exe", "AV_nt!RtlRbRemoveNode", "svchost.exe" }, new[] { "0xBE", "nt", "ntkrnlmp.exe", "AV_nt!MiRaisedIrqlFault", "chatapp.exe" },
+                new[] { "0x7E", "nt", "ntkrnlmp.exe", "AV_nt!RtlpHpVsSlotCompactChunks", "System" } };
+            for (int i = 0; i < 4; i++)
+            {
+                var a = d[i]; var e = exp[i];
+                Ok(a.Ok && Bugchecks.Hex(a.Code) == e[0] && a.ModuleName == e[1] && a.ImageName == e[2] && a.FailureBucket == e[3] && a.ProcessName == e[4], "dump " + (i + 1) + ": " + e[0] + " " + e[1] + " " + e[3]);
+                Ok(a.Loaded.Count > 200 && a.Loaded.Any(m => m.Name == "vbxhv" && m.Image == "vbxhv.sys") && a.Loaded.Any(m => m.Image == "pshield.sys"), "dump " + (i + 1) + ": lm n parsed (" + a.Loaded.Count + " modules, the emulator's hypervisor among them)");
+                Ok(a.Unloaded.Any(u => u.StartsWith("GRAIL-")) && a.Unloaded.Contains("grail.sys"), "dump " + (i + 1) + ": unloaded modules parsed (the GuardRail anti-cheat, truncated names too)");
+                Ok(a.StackTop.Count >= 4 && a.StackTop[0].Contains("!") && !a.StackTop.Any(s => s.EndsWith("!KeBugCheckEx")), "dump " + (i + 1) + ": stack top (" + a.StackTop[0] + ")");
+                Ok(a.CrashTime.HasValue && a.CrashTime.Value.Year == 2026 && a.CrashTime.Value.Month == 3 && a.MiniDump && a.Args.Length == 4, "dump " + (i + 1) + ": crash time " + Fmt.When(a.CrashTime) + ", minidump, 4 parameters");
+            }
+            Ok(d[0].BugcheckName == "SYSTEM_SERVICE_EXCEPTION" && d[2].BugcheckName == "ATTEMPTED_WRITE_TO_READONLY_MEMORY", "bugcheck names from !analyze");
+            Ok(d[0].Place != d[1].Place && d.Select(x => x.Place).Distinct().Count() == 4, "4 different crash places");
+            var bad = CdbParse.Parse("Microsoft (R) Windows Debugger\nCould not open dump file [x.dmp], HRESULT 0x80004005\n", "x.dmp");
+            Ok(!bad.Ok && bad.Error.Contains("couldn't open"), "damaged dump: an error, not a crash");
+            Ok(!CdbParse.Parse("", "y.dmp").Ok, "empty output: not ok");
+            var unsym = CdbParse.Parse("BUGCHECK_CODE:  d1\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 0 0 0 : nt+0x1234\nffff`0003 ffff`0004 : 0 0 0 0 : mydrv+0x55\n\nMODULE_NAME: mydrv\n", "z.dmp");
+            Ok(unsym.Code == 0xD1 && !unsym.Symbolized && unsym.FaultModule == "mydrv" && PatternFinder.FrameModule(unsym.StackTop[1]) == "mydrv", "unsymbolized output still gives modules");
+        }
+
+        // ================================================================ Microsoft vs third-party
+        static void Classification()
+        {
+            var facts = new Facts();
+            foreach (var n in new[] { "ntkrnlmp.exe", "win32kfull.sys", "hal.dll", "dump_storport.sys", "dump_storpor", "Ntfs.sys", "WdFilter.sys", "NetworkPriva", "wesp_elam.sy", "mcupdate.dll", "stornvme.sys", "WUDFRd.sys" })
+                Ok(Modules.Classify(n, n, facts).Windows, "Windows' own: " + n);
+            foreach (var n in new[] { "vboxdrv.sys", "tap0901.sys", "WinDivert64.sys", "BEDaisy.sys", "EasyAntiChea", "nvlddmkm.sys", "vgk.sys", "WinRing0x64.sys", "RTCore64.sys", "vbxhv.sys", "GRAIL-CORE31", "pshield.sys", "klgbus.sys" })
+                Ok(!Modules.Classify(n, n, facts).Windows, "third-party: " + n);
+            Ok(Modules.Classify("vboxdrv", "vboxdrv.sys", facts).Category == "emulator" && Modules.Classify("vboxdrv", "vboxdrv.sys", facts).Vendor == "VirtualBox", "built-in list: VirtualBox = emulator");
+            Ok(Modules.Classify("EasyAntiChea", "EasyAntiChea", facts).Category == "anticheat" && Modules.Classify("BEDaisy", "BEDaisy.sys", facts).Category == "anticheat", "built-in list: anti-cheat, truncated names too");
+            Ok(Modules.Classify("tap0901", "tap0901.sys", facts).Category == "vpn" && Modules.Classify("WinDivert", "WinDivert64.sys", facts).Category == "vpn", "built-in list: VPN / packet filter drivers");
+            var b = Modules.Classify("vbxhv", "vbxhv.sys", facts);
+            Ok(b.Category == "emulator" && b.Risk == 3 && b.Vendor.Contains("VirtuaBox") && b.OnDisk == false, "the fixtures' (fictional) hypervisor: emulator, high risk, not on this PC any more");
+            Ok(Modules.Classify("GRAIL-CORE31", "GRAIL-CORE31", facts).Category == "anticheat" && Modules.Classify("pshield", "pshield.sys", facts).Category == "vpn", "added products work like built-in ones (truncated anti-cheat name, VPN)");
+            Ok(Modules.Classify("msinbox", "msinbox.sys", facts).Windows, "unknown file with Microsoft as company (and no other signer) = Windows");
+            Ok(!Modules.Classify("contoso", "contoso.sys", facts).Windows && Modules.Classify("contoso", "contoso.sys", facts).Vendor == "Contoso Ltd", "Microsoft in the version info but signed by someone else = third-party (signer check)");
+            Ok(!Modules.Classify("mystery", "mystery.sys", facts).Windows && Modules.Classify("mystery", "mystery.sys", facts).Vendor == "Some Vendor", "unknown third-party: vendor from the file");
+            Ok(Modules.Key("pkt-tap.sys") == Modules.Key("pkt_tap"), "module name and image name match up (pkt_tap / pkt-tap.sys)");
+        }
+
+        // ================================================================ the pattern finder on the 4 made-up crashes
+        static void PatternsOnFixtures()
+        {
+            var f = EventParse.Collect(FakeEvents.FromFolder(Path.Combine(Fix, "events")).Docs);
+            var p = PatternFinder.Find(FixtureDumps(), f, new Facts());
+            Func<IEnumerable<Suspect>, string, bool> has = (l, img) => l.Any(s => s.Info.Image.Equals(img, StringComparison.OrdinalIgnoreCase));
+            Ok(p.Dumps == 4, "4 dumps analysed");
+            Ok(has(p.Every, "vbxhv.sys") && has(p.Every, "pshield.sys") && has(p.Every, "psdivert.sys") && has(p.Every, "tlink.sys") && has(p.Every, "ewvad.sys"), "in EVERY crash: the emulator's hypervisor, two VPNs' drivers, virtual audio");
+            Ok(p.Every.First().Info.Image == "vbxhv.sys", "the emulator's hypervisor ranked first among 'in every crash' (" + p.Every.First().Info.Image + ")");
+            Ok(has(p.UnloadedEvery, "grail.sys") && has(p.UnloadedEvery, "GRAIL-CORE31"), "GuardRail anti-cheat: recently unloaded in every crash");
+            Ok(!p.Every.Any(s => s.Info.Windows) && !has(p.Every, "ntkrnlmp.exe") && !has(p.Every, "win32kfull.sys"), "Windows' own modules never listed as suspects");
+            Ok(has(p.Sometimes, "psguard.sys") && !has(p.Every, "psguard.sys"), "the VPN's threat-protection filter only sometimes");
+            Ok(p.WindowsOwnFaults == 4 && p.DistinctPlaces == 4 && p.Stack.Count == 0, "all 4 crashed in Windows' own code, 4 places, no third-party code on the stack");
+            var top = p.Top;
+            Ok(top != null && top.Kind == "windows-own" && top.Confidence == "Likely" && top.Title.Contains("Windows' own code") && top.Title.Contains("RAM or a driver"), "verdict: corruption in Windows' own code -> RAM or a driver (Likely)");
+            Ok(top.Body.Contains("vbxhv.sys") && top.Body.Contains("GuardRail") && (top.Body.Contains("pshield") || top.Body.Contains("psdivert") || top.Body.Contains("tlink")), "the verdict names the hypervisor, the anti-cheat and VPN drivers to look at first: " + string.Join(", ", top.Names));
+            Ok(top.Body.Contains("Memory Diagnostic passed"), "the verdict mentions the passed memory test honestly");
+            Ok(has(p.RecentInstalls, "vbxhv.sys"), "the emulator's hypervisor installed shortly before the first crash (7045)");
+            Ok(p.Verdicts.Any(x => x.Kind == "power" && x.Title.Contains("without a dump")), "the hard shutdown has its own (weak) verdict");
+            Ok(!p.Verdicts.Any(x => x.Kind == "hardware"), "no WHEA errors -> no hardware verdict");
+
+            // same third-party driver on the stack
+            var d1 = CdbParse.Parse("BUGCHECK_CODE:  d1\nMODULE_NAME: baddrv\nIMAGE_NAME:  baddrv.sys\nSYMBOL_NAME:  baddrv+1234\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 : baddrv+0x1234\nffff`0003 ffff`0004 : 0 : nt!KiPageFault+0x1\n\nHALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff800`00200000 fffff800`00300000   baddrv baddrv.sys\nHALLOW_LM_END\n", "a.dmp");
+            var d2 = CdbParse.Parse("BUGCHECK_CODE:  3b\nMODULE_NAME: nt\nSYMBOL_NAME:  nt!Foo+12\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 : nt!Foo+0x12\nffff`0003 ffff`0004 : 0 : baddrv+0x99\n\nHALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff800`00200000 fffff800`00300000   baddrv baddrv.sys\nHALLOW_LM_END\n", "b.dmp");
+            var q = PatternFinder.Find(new List<DumpAnalysis> { d1, d2 }, new Findings(), new Facts());
+            Ok(q.Top != null && q.Top.Kind == "same-driver" && q.Top.Confidence == "Likely" && q.Top.Names.Contains("baddrv.sys"), "same third-party driver on the stack in 2 of 2 -> that driver (Likely)");
+            var w = new Findings(); w.Whea.Add(new WheaEvent { Fatal = true, Id = 18, What = "Processor error (fatal)", Time = DateTime.Now });
+            var r = PatternFinder.Find(new List<DumpAnalysis>(), w, new Facts());
+            Ok(r.Top != null && r.Top.Kind == "hardware" && r.Top.Confidence == "Likely", "fatal WHEA error -> hardware (Likely)");
+            var none = PatternFinder.Find(new List<DumpAnalysis>(), new Findings(), new Facts());
+            Ok(none.Top != null && none.Top.Kind == "none", "nothing found: says so");
+        }
+
+        // ================================================================ health parsers
+        static void HealthParsers()
+        {
+            foreach (var x in new[] { new object[] { "F5-6000J3636F16G", 6000 }, new object[] { "CMK32GX5M2B6000C36", 6000 }, new object[] { "KF560C36BBEK2-32", 6000 }, new object[] { "CP16G60C36U5B", 6000 },
+                new object[] { "FLBD532G6000HC38ADC01", 6000 }, new object[] { "AX5U6000C3016G-B", 6000 }, new object[] { "F4-3600C16-16GTZNC", 3600 }, new object[] { "KVR32S22S8/16", 3200 }, new object[] { "M425R2GA3BB0-CQKOD", 0 }, new object[] { "", 0 } })
+                Ok(HealthParse.RatedFromPart((string)x[0]) == (int)x[1], "rated speed from part number " + x[0] + " = " + x[1]);
+            Fmt.Now = Demo.Today;
+            var h = HealthParse.Read(Demo.Health());
+            Ok(h.Bios != null && h.Bios.Version == "1404" && h.Bios.Date == new DateTime(2026, 1, 20) && !h.BiosOld, "BIOS: version + CIM date, recent");
+            Ok(h.Ram != null && h.Ram.Sticks == 2 && h.Ram.ConfiguredMTs == 4800 && h.Ram.RatedMTs == 6000 && h.Ram.Type == "DDR5" && h.Ram.ProfileOff && !h.Ram.ProfileOn, "RAM: 4800 configured vs 6000 rated -> EXPO off");
+            Ok(HealthParse.ProfileHint(h.Ram).Contains("EXPO / XMP looks OFF"), "EXPO hint wording");
+            var on = HealthParse.Ram(new List<Dictionary<string, object>> { FakeHealth.Row("Capacity", 1L << 34, "ConfiguredClockSpeed", 6000, "Speed", 4800, "PartNumber", "F5-6000J3636F16G", "SMBIOSMemoryType", 34) });
+            Ok(on.ProfileOn && !on.ProfileOff, "RAM at its rated 6000 -> EXPO on");
+            var nv = h.Disks.First(d => d.Bus == "NVMe"); var sata = h.Disks.First(d => d.Bus == "SATA");
+            Ok(nv.TempC == 36 && nv.WearPct == 2 && nv.SparePct == 100 && nv.PowerOnHours == 6120 && nv.MediaErrors == 0 && nv.Source.Contains("NVMe") && !nv.Warning, "NVMe health log: 36 C, 2% used, 100% spare, 6120 h, 0 media errors");
+            Ok(sata.CountersNeedAdmin && sata.TempC == null && sata.Health == "Healthy", "SATA without admin: health shown, counters marked as needing admin");
+            var worn = new DiskInfo(); HealthParse.Nvme(FakeHealth.NvmeLog(75, 5, 97, 40000, 9, 12), worn);
+            Ok(worn.Warning && worn.MediaErrors == 12, "a worn, hot NVMe with media errors -> warning");
+            Ok(!HealthParse.Nvme(new byte[512], new DiskInfo()), "an all-zero log = no data");
+            var withCounters = HealthParse.Disks(new List<Dictionary<string, object>> { FakeHealth.Row("DeviceId", "0", "FriendlyName", "X", "BusType", 11, "MediaType", 4, "HealthStatus", 1) },
+                new List<Dictionary<string, object>> { FakeHealth.Row("DeviceId", "0", "Temperature", 41, "Wear", 7, "PowerOnHours", 1200, "ReadErrorsUncorrected", 0) }, null);
+            Ok(withCounters[0].TempC == 41 && withCounters[0].WearPct == 7 && withCounters[0].Health == "Warning" && withCounters[0].Warning, "reliability counters (as admin) + HealthStatus 1 = Warning");
+            Ok(h.Stability.HasValue && Math.Abs(h.Stability.Value - 2.3) < 0.01, "Reliability Monitor: newest stability index");
+            Ok(HealthParse.CimDate("20260917000000.000000+000") == new DateTime(2026, 9, 17) && HealthParse.CimDate(null) == null, "CIM dates");
+            var old = HealthParse.Bios(new List<Dictionary<string, object>> { FakeHealth.Row("SMBIOSBIOSVersion", "0801", "ReleaseDate", "20230105000000.000000+000") }, null);
+            Ok(new HealthReport { Bios = old }.BiosOld, "a BIOS from 2023 is old");
+        }
+
+        // ================================================================ next steps + report
+        static State FixtureState()
+        {
+            var s = new State { F = EventParse.Collect(FakeEvents.FromFolder(Path.Combine(Fix, "events")).Docs), H = HealthParse.Read(Demo.Health()), CdbPath = "cdb.exe", UninstallInstalled = true };
+            s.Dumps = FixtureDumps(); s.DumpFiles = s.Dumps.Select(d => d.DumpFile).ToList();
+            s.P = PatternFinder.Find(s.Dumps, s.F, new Facts());
+            return s;
+        }
+        static void StepsAndReport()
+        {
+            Fmt.Now = Demo.Today;
+            var s = FixtureState(); var steps = NextSteps.Build(s);
+            Func<string, Step> st = id => steps.FirstOrDefault(x => x.Id == id);
+            Ok(st("copy") != null && st("copy").Done && st("analyse") != null && st("analyse").Done, "steps: dumps copied and analysed");
+            var bs = steps.FirstOrDefault(x => x.Id == "drv-vbxhv");
+            Ok(bs != null && bs.Done && bs.Title.Contains("no longer on this PC"), "steps: the emulator's driver is gone -> ticked");
+            Ok(steps.Any(x => x.Id.StartsWith("drv-") && !x.Done && x.Action == "open-uninstall"), "steps: a remaining suspect driver -> \"Open in Hallow Uninstall\"");
+            Ok(st("memtest") != null && st("memtest").Done && st("expo") != null && st("expo").Done, "steps: memory test passed, EXPO off (both ticked)");
+            Ok(st("bios") != null && st("bios").Done, "steps: BIOS recent");
+            var ver = st("verifier");
+            Ok(ver != null && ver.Action == "verifier-text" && ver.Detail.Contains("verifier /reset") && !ver.Detail.Contains("vbxhv"), "steps: Driver Verifier as text only, naming installed suspects (not the removed one)");
+            Ok(st("power") != null, "steps: power / temperature for the hard shutdown");
+            var empty = NextSteps.Build(new State());
+            Ok(empty.Count == 1 && empty[0].Done, "no crashes: nothing to do");
+            var nodumps = new State { F = s.F }; var ns = NextSteps.Build(nodumps);
+            Ok(ns.Any(x => x.Id == "copy" && !x.Done && x.Action == "copy-dumps"), "blue screens but no dumps -> \"Copy crash dumps\"");
+            var nocdb = FixtureState(); nocdb.CdbPath = null; nocdb.Dumps.Clear(); var nc = NextSteps.Build(nocdb);
+            Ok(nc.Any(x => x.Id == "cdb" && x.Action == "get-cdb" && x.Detail.Contains("winget")), "no cdb -> how to get it (winget / SDK), nothing downloaded");
+
+            var rep = Report.Build(s, steps, "Windows 11", ScrubContext.Current());
+            Ok(rep.Contains("# Hallow Doctor report") && rep.Contains("0x3B x2") && rep.Contains("0xBE") && rep.Contains("0x7E") && rep.Contains("vbxhv.sys") && rep.Contains("RAM or a driver"), "report: codes, the suspect driver and the verdict");
+            Ok(rep.Contains("- [x]") && rep.Contains("- [ ]") && rep.Contains("not WinDbg"), "report: checklist and honest limits");
+            Ok(!rep.Contains("\\Users\\") || rep.Contains("\\Users\\<user>"), "report: no user folders");
+            var who = Environment.UserName; var pc = Environment.MachineName;
+            Ok(rep.IndexOf(who, StringComparison.OrdinalIgnoreCase) < 0 && rep.IndexOf(pc, StringComparison.OrdinalIgnoreCase) < 0, "report: neither this user's name nor this PC's name appears");
+        }
+
+        static void Scrubbing()
+        {
+            var c = new ScrubContext { UserName = "alice", MachineName = "ALICE-DESKTOP", UserProfile = @"C:\Users\alice" };
+            var s = Report.Scrub(@"Dump C:\Users\alice\Downloads\dumps\1.dmp on ALICE-DESKTOP, also c:\users\Bob\x.txt and D:\Users\carol\y; \\server\share\f.dmp; mail alice@example.com; Alice's PC; C:\Users\Public\ok", c);
+            Ok(s.IndexOf("alice", StringComparison.OrdinalIgnoreCase) < 0 && !s.Contains("Bob") && !s.Contains("carol") && !s.Contains("ALICE-DESKTOP") && !s.Contains("server\\share") && !s.Contains("example.com"), "scrub: profile path, other users' folders, user name, PC name, UNC path, e-mail out");
+            Ok(s.Contains("%USERPROFILE%") && s.Contains("<pc>") && s.Contains(@"C:\Users\Public\ok") && s.Contains("<email>"), "scrub: readable placeholders, public folder kept");
+            Ok(Report.Scrub("vbxhv.sys 0x3B nt!RtlRbRemoveNode", c) == "vbxhv.sys 0x3B nt!RtlRbRemoveNode", "scrub leaves codes and driver names alone");
+            Ok(Crash.NoPaths(@"Could not find C:\Users\alice\AppData\Local\HallowDoctor\dumps\x.dmp") == "Could not find <path>", "crash reports: paths scrubbed");
+        }
+
+        // ================================================================ the elevated helper's protocol (test mode: no admin prompt)
+        static void HelperProtocol()
+        {
+            var src = Paths.Minidump; Directory.CreateDirectory(src); Directory.CreateDirectory(Path.Combine(src, "sub"));
+            File.WriteAllText(Path.Combine(src, "032226-12048-01.dmp"), "PAGEDU64 fake dump one");
+            File.WriteAllText(Path.Combine(src, "031826-9687-01.dmp"), "PAGEDU64 fake dump two");
+            File.WriteAllText(Path.Combine(src, "notes.txt"), "not a dump");
+            File.WriteAllText(Path.Combine(src, "has space.dmp"), "odd name");
+            File.WriteAllText(Path.Combine(src, "sub", "nested.dmp"), "nested");
+            var outside = Path.Combine(Dir, "outside"); Directory.CreateDirectory(outside);
+            var exe = Process.GetCurrentProcess().MainModule.FileName;
+            var r = DumpCopier.Run(new TestLauncher(), exe, false);
+            var got = Directory.Exists(Paths.Dumps) ? Directory.GetFiles(Paths.Dumps).Select(Path.GetFileName).OrderBy(x => x).ToList() : new List<string>();
+            Ok(r.Problem == null && r.Copied == 2 && r.Refused == 1, "helper copied the 2 dumps, refused the odd name (copied " + r.Copied + ", refused " + r.Refused + ", problem " + (r.Problem ?? "none") + ")");
+            Ok(got.SequenceEqual(new[] { "031826-9687-01.dmp", "032226-12048-01.dmp" }), "only *.dmp from the Minidump folder itself (no .txt, no subfolder, no odd names) - into its own folder: " + string.Join(", ", got));
+            Ok(File.ReadAllText(Path.Combine(Paths.Dumps, "032226-12048-01.dmp")) == "PAGEDU64 fake dump one", "copied byte for byte");
+            Ok(Directory.GetFiles(src).Length == 4 && Directory.GetFiles(outside).Length == 0, "the source is untouched; nothing written elsewhere");
+            Ok(!Directory.Exists(Paths.Plans) || Directory.GetFiles(Paths.Plans).Length == 0, "the task list and result are removed afterwards");
+            var again = DumpCopier.Run(new TestLauncher(), exe, false);
+            Ok(again.Copied == 0 && again.Skipped == 2, "a second copy skips what's already there");
+
+            // tampering
+            Directory.CreateDirectory(Paths.Plans);
+            var plan = CopyPlan.New(); var pf = Path.Combine(Paths.Plans, plan.Id + ".json"); File.WriteAllText(pf, plan.Json());
+            var sha = DumpCopy.Hash(pf);
+            File.AppendAllText(pf, " ");
+            Ok(new TestLauncher().Run(exe, pf, sha) == 4, "a task list changed after it was written is refused (4)");
+            var op = Path.Combine(outside, "plan.json"); File.WriteAllText(op, CopyPlan.New().Json());
+            Ok(new TestLauncher().Run(exe, op, DumpCopy.Hash(op)) == 3, "a task list outside Hallow Doctor's plans folder is refused (3)");
+            var evil = new CopyPlan { Id = "evil", Tasks = new List<CopyTask> { new CopyTask { Op = "delete-everything" } } }; var ef = Path.Combine(Paths.Plans, "evil.json"); File.WriteAllText(ef, evil.Json());
+            Ok(new TestLauncher().Run(exe, ef, DumpCopy.Hash(ef)) == 5, "an unknown task is refused (5)");
+            Ok(!DumpCopy.IsSafeName("..\\x.dmp") && !DumpCopy.IsSafeName("a.dmp.exe") && !DumpCopy.IsSafeName("has space.dmp") && DumpCopy.IsSafeName("032226-12048-01.dmp"), "dump names checked");
+            foreach (var f in new[] { pf, op, ef }) try { File.Delete(f); } catch { }
+            // the app sees the copied dumps, unanalysed
+            var ld = Controller.LoadDumps();
+            Ok(ld.Item1.Count == 2 && ld.Item2.Count == 0, "the app lists 2 copied dumps, none analysed yet");
+        }
+
+        // ================================================================ pipe / status (counts only)
+        static void PipeAndStatus()
+        {
+            Fmt.Now = Demo.Today;
+            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), IsFake = true };
+            var c = new Controller(src, new DoctorSettings(), false);
+            c.St = FixtureState(); c.Recompute(false);
+            Family.Stopping = false; Family.Serve("Doctor", c.Command);
+            Func<string, string> send = line => { string reply = null; var t = new Thread(() => reply = Family.Send("Doctor", line, 15000)); t.Start(); Pump(() => !t.IsAlive, 20000); return reply; };
+            Ok(Family.PipeName("Doctor").StartsWith("HallowFamily.Doctor." + Environment.UserName) && Family.PipeName("Doctor").Contains(".test"), "pipe name: HallowFamily.Doctor.<user> (+ a test suffix in test mode)");
+            var ping = send("ping"); Ok(ping != null && ping.StartsWith("ok ") && ping.Contains("\"app\":\"Doctor\"") && ping.Contains("\"version\":\"1.0\""), "ping");
+            var st = send("status");
+            Ok(st != null && st.StartsWith("ok ") && st.Contains("\"blueScreens\":4") && st.Contains("\"unexpectedShutdowns\":1") && st.Contains("\"dumpsAnalysed\":4") && st.Contains("\"verdict\":\"windows-own\"") && st.Contains("\"memTest\":\"pass\""), "status: counts and states");
+            var menu = send("menu");
+            Ok(menu != null && menu.StartsWith("ok ") && menu.Contains("\"id\":\"patterns\""), "menu (Hub)");
+            foreach (var reply in new[] { st, menu, ping, c.StatusJson() })
+                Ok(reply != null && !reply.Contains("\\\\") && !reply.Contains(":\\") && !reply.Contains("vbxhv") && !reply.Contains("pshield") && !reply.Contains("grail") && !reply.Contains("GRAIL") && !reply.Contains(".dmp") && !reply.Contains(".sys") && !reply.Contains("0x") && reply.IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) < 0,
+                    "no driver, dump, code, path or PC name goes out: " + reply.Substring(0, Math.Min(40, reply.Length)));
+            Ok(send("invoke nope").StartsWith("error"), "invoke: unknown item");
+            Ok(send("open nowhere").StartsWith("error"), "open: unknown page");
+            Ok(send("open patterns") == "error no window", "open needs the window (none in this test - nothing appears on screen)");
+            Ok(send("frobnicate") == "error unknown command", "unknown command");
+            c.Analysing = true; Ok(send("quit") == "error busy", "quit is refused while analysing");
+            c.Analysing = false;
+            Family.WriteStatus(c.StatusJson());
+            var sj = File.ReadAllText(Path.Combine(Paths.Dir, "status.json"));
+            Ok(sj.Contains("\"app\":\"Doctor\"") && !sj.Contains("\\\\") && !sj.Contains("vbxhv") && !sj.Contains(".sys"), "status.json in the data folder: counts only");
+            Family.Stopping = true;
+        }
+
+        // ================================================================ optional, opt-in only: cdb on a dump you name, read only, local symbols only
+        //   set HALLOW_DOCTOR_LIVE_DUMP=C:\path\to\some.dmp   (unset = skipped; the default run never touches a real dump)
+        static void LiveCdb()
+        {
+            var dump = Environment.GetEnvironmentVariable("HALLOW_DOCTOR_LIVE_DUMP");
+            if (string.IsNullOrWhiteSpace(dump)) { Skip("live cdb run (opt-in: set HALLOW_DOCTOR_LIVE_DUMP to a .dmp file)"); return; }
+            dump = dump.Trim().Trim('"');
+            var cdb = Cdb.Find(null);
+            if (cdb == null || !File.Exists(dump) || !dump.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)) { Skip("live cdb run (cdb or the named .dmp file isn't there)"); return; }
+            var empty = Path.Combine(Dir, "no-symbols"); Directory.CreateDirectory(empty);
+            var sym = Directory.Exists(Cdb.WinDbgCache) ? "srv*" + Cdb.WinDbgCache : "srv*" + empty;   // existing local cache, else an empty test-local one
+            Ok(!sym.Contains("http"), "live: symbols from a local store only (" + (sym.Contains("ProgramData") ? "the existing WinDbg cache" : "an empty test folder") + ")");
+            var before = new FileInfo(dump); var len = before.Length; var mtime = before.LastWriteTimeUtc;
+            string err; var sw = Stopwatch.StartNew();
+            var text = Cdb.Run(cdb, dump, sym, 5 * 60 * 1000, null, out err);
+            Ok(text != null, "live: cdb ran (" + (err ?? (sw.ElapsedMilliseconds / 1000) + " s") + ")");
+            if (text == null) return;
+            var a = CdbParse.Parse(text, Path.GetFileName(dump));
+            Ok(a.Ok && a.Code != 0 && a.Loaded.Count > 20, "live: " + Bugchecks.Hex(a.Code) + " with " + a.Loaded.Count + " modules" + (a.Symbolized ? "" : " (unsymbolized)"));
+            var after = new FileInfo(dump);
+            Ok(after.Length == len && after.LastWriteTimeUtc == mtime, "live: the dump is untouched");
+            Ok(!Process.GetProcessesByName("cdb").Any(p => { try { return p.StartTime > DateTime.Now.AddMinutes(-10) && p.MainModule.FileName == cdb; } catch { return false; } }), "live: no cdb left running");
+        }
+    }
+}

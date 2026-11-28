@@ -1,0 +1,415 @@
+// Hallow Doctor - a crash and PC-health checkup in plain words. Part of the Hallow family: a normal window (no tray icon), the family
+// pipe "HallowFamily.Doctor.<user>" (counts only), status.json, theme.json light / dark + accent, crash reports that stay on this PC
+// (paths scrubbed), updates from GitHub that ask first, --snap for developer screenshots.
+//   HallowDoctor.exe                          the window (a second start brings the first one up)
+//   HallowDoctor.exe --cmd <line>             a family-pipe command (ping / status / open / menu / invoke / quit)
+//   HallowDoctor.exe --helper <plan> <sha>    the elevated dump-copy helper (started by the app itself, with Windows' admin prompt)
+//   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC
+//   HallowDoctor.exe --probe                  read-only counts from this PC's event log and WMI (developer check; changes nothing)
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+[assembly: AssemblyTitle("Hallow Doctor")]
+[assembly: AssemblyProduct("Hallow Doctor")]
+[assembly: AssemblyCompany("Hallow")]
+[assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+namespace HallowDoctor
+{
+    public static class Program
+    {
+        public const string Version = "1.0";
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            int ci = Array.IndexOf(args, "--cmd");
+            if (ci >= 0) return Family.RunCmd(ci + 1 < args.Length ? string.Join(" ", args.Skip(ci + 1)) : "");
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Crash.Write(e.ExceptionObject as Exception, "app"); Environment.Exit(1); };
+            int hi = Array.IndexOf(args, "--helper");
+            if (hi >= 0) { if (hi + 2 >= args.Length) return 2; return DumpCopy.HelperMain(args[hi + 1], args[hi + 2]); }
+            if (args.Contains("--probe")) return Probe.Run();
+            try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+            System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) => { Crash.Write(e.Exception, "background task"); e.SetObserved(); };
+            int si = Array.IndexOf(args, "--snap");
+            if (si >= 0 && si + 1 < args.Length)
+            {
+                Snap.On = true; DoctorSettings.Frozen = true;
+                var sa = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Snaps.All(sa, args[si + 1]); return 0;
+            }
+            var startS = DoctorSettings.Load();
+            Accent.Hex = Accent.Pick(startS.UseHallowAccent);
+            Look.IsLight = Look.Resolve(startS.Look, Accent.FilePath);
+            var leaf = Paths.TestMode ? ".Test" + (Paths.TestDir.ToLowerInvariant().GetHashCode() & 0x7FFFFFFF) : "";
+            bool created;
+            var mutex = new Mutex(true, @"Local\HallowDoctor" + leaf, out created);
+            if (!created)
+            {
+                var page = args.FirstOrDefault(a => !a.StartsWith("--"));
+                for (int i = 0; i < 12; i++) { var r = Family.Send("Doctor", "open" + (page != null ? " " + page : ""), 5000); if (r != null) return r.StartsWith("ok") ? 0 : 1; Thread.Sleep(250); }
+                return 2;
+            }
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; LoadTheme(app);
+            app.DispatcherUnhandledException += (s, e) => { Crash.Write(e.Exception, "window"); e.Handled = true; Environment.Exit(1); };
+            var c = new Controller(Paths.TestMode ? Sources.TestMode() : Sources.Real(), startS, false);
+            c.Start(args.FirstOrDefault(a => !a.StartsWith("--")));
+            app.Run();
+            GC.KeepAlive(mutex);
+            return 0;
+        }
+        public static void LoadTheme(Application app)
+        {
+            string xaml; using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("HallowDoctor.Theme.xaml")) using (var r = new StreamReader(s)) xaml = r.ReadToEnd();
+            xaml = xaml.Replace(";assembly=HallowDoctor\"", ";assembly=" + Assembly.GetExecutingAssembly().GetName().Name + "\"");   // the tests' exe has its own name
+            using (var m = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Accent.Themed(xaml))))
+            {
+                var d = (ResourceDictionary)XamlReader.Load(m);
+                var fill = (Color)ColorConverter.ConvertFromString(Accent.FillHex); var line = (Color)ColorConverter.ConvertFromString(Accent.TextHex);
+                d["SelBg"] = Frozen(Color.FromArgb((byte)(Look.IsLight ? 0x38 : 0x40), fill.R, fill.G, fill.B));
+                d["SelLine"] = Frozen(Color.FromArgb(0xB0, line.R, line.G, line.B));
+                d["HoverBg"] = Frozen(Look.IsLight ? Color.FromArgb(0x0E, 0, 0, 0) : Color.FromArgb(0x10, 255, 255, 255));
+                app.Resources.MergedDictionaries.Clear(); app.Resources.MergedDictionaries.Add(d);
+            }
+        }
+        static SolidColorBrush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        static ImageSource icon;
+        public static ImageSource AppIcon()
+        {
+            if (icon != null) return icon;
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("HallowDoctor.hallow.ico"))
+            {
+                if (s == null) return null;
+                var d = new IconBitmapDecoder(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                icon = d.Frames.OrderByDescending(f => f.PixelWidth).First(); icon.Freeze(); return icon;
+            }
+        }
+        public static string ExePath { get { return Assembly.GetExecutingAssembly().Location; } }
+    }
+
+    public static class Native
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    }
+
+    // where the facts come from: the real PC (read only), or made-up ones (test mode, --snap)
+    public class Sources
+    {
+        public IEventSource Events; public IHealthSource Health; public IFileFacts Facts; public bool IsFake;
+        public static Sources Real() { return new Sources { Events = new RealEvents(), Health = new RealHealth(), Facts = new RealFileFacts() }; }
+        public static Sources TestMode() { return new Sources { Events = FakeEvents.FromFolder(Paths.FakeEvents), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true }; }
+    }
+
+    public class Controller
+    {
+        public static Controller Current;
+        public readonly DoctorSettings S; public Sources Src; public readonly bool SnapMode;
+        public State St = new State(); public List<Step> Steps = new List<Step>();
+        public bool Loading, Copying, Analysing; public string Progress; public DateTime? LastRead;
+        public MainWindow Win; public IHelperLauncher Launcher; public string HelperExe = Program.ExePath;
+        public event Action Changed;
+        public string Message;
+        readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
+        DispatcherTimer statusSoon; string lastStatus; bool exiting; volatile bool stopAnalyse;
+
+        public Controller(Sources src, DoctorSettings s, bool snap)
+        {
+            Current = this; Src = src; S = s ?? new DoctorSettings(); SnapMode = snap;
+            Launcher = Paths.TestMode || snap ? (IHelperLauncher)new TestLauncher() : new ElevatedLauncher();
+            St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack;
+        }
+        public bool Busy { get { return Copying || Analysing; } }
+        public void Start(string page)
+        {
+            Family.Serve("Doctor", Command);
+            Win = new MainWindow(this); if (page != null) Win.Page = Win.KnownPage(page) ? page : "crashes";
+            Win.Show();
+            var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
+            ShowCrashNotice();
+            Refresh();
+            DateTime lastCheck;
+            if (!Paths.TestMode && (!DateTime.TryParse(S.LastUpdateCheck, out lastCheck) || (DateTime.Now - lastCheck).TotalHours > 20)) CheckForUpdate(false);
+        }
+        void Fire() { var h = Changed; if (h != null) h(); WriteStatus(false); }
+        public void Say(string msg) { Message = msg; Fire(); }
+
+        // ================================================================ reading (read only)
+        public void Refresh()
+        {
+            if (Loading) return;
+            Loading = true; Fire();
+            new Thread(() =>
+            {
+                Findings f = null; HealthReport h = null; string err = null;
+                try
+                {
+                    string e1; var docs = Src.Events.Read(S.DaysBack, S.ShowAppCrashes, out e1);
+                    f = EventParse.Collect(docs); f.Error = e1;
+                }
+                catch (Exception e) { err = "Couldn't read the event log: " + Crash.NoPaths(e.Message); }
+                try { h = HealthParse.Read(Src.Health); } catch (Exception e) { err = (err == null ? "" : err + " ") + "Health checks failed: " + Crash.NoPaths(e.Message); }
+                var dumps = LoadDumps();
+                PatternResult p = null; try { p = PatternFinder.Find(dumps.Item2, f ?? new Findings(), Src.Facts); } catch (Exception e) { err = "Pattern finder: " + Crash.NoPaths(e.Message); }
+                var cdb = Cdb.Find(S.CdbPath);
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Loading = false; LastRead = DateTime.Now;
+                    if (f != null) St.F = f; if (h != null) St.H = h;
+                    St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb;
+                    if (err != null) Message = err; else if (f != null && f.Error != null) Message = f.Error;
+                    Recompute(false);
+                    Fire();
+                }));
+            }) { IsBackground = true, Name = "read" }.Start();
+        }
+        // copied dumps + their cached cdb output
+        public static Tuple<List<string>, List<DumpAnalysis>> LoadDumps()
+        {
+            var names = new List<string>(); var list = new List<DumpAnalysis>();
+            try
+            {
+                if (Directory.Exists(Paths.Dumps))
+                    foreach (var f in new DirectoryInfo(Paths.Dumps).GetFiles("*.dmp").OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        names.Add(f.Name);
+                        var cache = Cdb.CacheFile(f.Name);
+                        if (File.Exists(cache)) { try { list.Add(CdbParse.Parse(File.ReadAllText(cache), f.Name)); } catch { } }
+                    }
+            }
+            catch { }
+            return Tuple.Create(names, list);
+        }
+        public void Recompute(bool patterns)
+        {
+            St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack;
+            St.UninstallInstalled = !SnapMode && File.Exists(Paths.UninstallExe) || SnapMode;
+            if (patterns) St.P = PatternFinder.Find(St.Dumps, St.F, Src.Facts);
+            Steps = NextSteps.Build(St);
+        }
+
+        // ================================================================ copying dumps (the one admin action) and analysing them
+        public void CopyDumps()
+        {
+            if (Busy || SnapMode) return;
+            Copying = true; Progress = "Waiting for the admin prompt..."; Fire();
+            new Thread(() =>
+            {
+                DumpCopier.Result r;
+                try { r = DumpCopier.Run(Launcher, HelperExe, Src.Health.IsAdmin); } catch (Exception e) { r = new DumpCopier.Result { Problem = Crash.NoPaths(e.Message) }; }
+                var d = LoadDumps();
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Copying = false; Progress = null;
+                    St.DumpFiles = d.Item1; St.Dumps = d.Item2;
+                    Message = r.Problem ?? (r.Copied + r.Skipped == 0 ? "No crash dumps in C:\\Windows\\Minidump. (Windows may be set not to keep them: System > About > Advanced system settings > Startup and Recovery > Small memory dump.)" :
+                        "Copied " + Fmt.Count(r.Copied, "new dump") + (r.Skipped > 0 ? " (" + r.Skipped + " already here)" : "") + (r.Refused > 0 ? ", skipped " + r.Refused + " with unexpected names" : "") + ".");
+                    Recompute(true); Fire();
+                    if (r.Problem == null && St.CdbPath != null && St.Unanalysed > 0) AnalyseAll();
+                }));
+            }) { IsBackground = true, Name = "copy dumps" }.Start();
+        }
+        public void StopAnalysis() { stopAnalyse = true; }
+        public void AnalyseAll() { Analyse(null); }
+        // one dump (re-analyse) or every one without a cached result
+        public void Analyse(string only)
+        {
+            if (Busy || SnapMode) return;
+            var cdb = St.CdbPath ?? Cdb.Find(S.CdbPath); if (cdb == null) { Say("cdb.exe isn't installed - see the Dumps page for how to get it."); return; }
+            var todo = only != null ? new List<string> { only } : St.DumpFiles.Where(n => !St.Dumps.Any(d => string.Equals(d.DumpFile, n, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (todo.Count == 0) return;
+            Analysing = true; stopAnalyse = false; Fire();
+            var sym = Cdb.SymbolPath(S.SymbolDownload, Paths.Symbols, Cdb.WinDbgCache);
+            int timeout = S.SymbolDownload ? 15 * 60 * 1000 : 5 * 60 * 1000;
+            new Thread(() =>
+            {
+                string lastErr = null; int done = 0;
+                for (int i = 0; i < todo.Count && !stopAnalyse; i++)
+                {
+                    var name = todo[i]; var k = i + 1;
+                    ui.BeginInvoke(new Action(() => { Progress = "Analysing " + k + " of " + todo.Count + "..." + (S.SymbolDownload && k == 1 ? " (the first one can take a few minutes while symbols download)" : ""); Fire(); }));
+                    try { Directory.CreateDirectory(Paths.Symbols); Directory.CreateDirectory(Paths.Analysis); } catch { }
+                    string err; var text = Cdb.Run(cdb, Path.Combine(Paths.Dumps, name), sym, timeout, () => stopAnalyse, out err);
+                    if (text == null) { lastErr = err; continue; }
+                    try { File.WriteAllText(Cdb.CacheFile(name), text, new System.Text.UTF8Encoding(false)); } catch { }
+                    done++;
+                }
+                var d = LoadDumps();
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Analysing = false; Progress = null; St.DumpFiles = d.Item1; St.Dumps = d.Item2;
+                    Message = stopAnalyse ? "Analysis stopped (" + done + " done)." : lastErr != null ? "Analysed " + done + " of " + todo.Count + ". " + lastErr : "Analysed " + Fmt.Count(done, "dump") + ". See Patterns for what they have in common.";
+                    Recompute(true); Fire();
+                }));
+            }) { IsBackground = true, Name = "analyse" }.Start();
+        }
+
+        // ================================================================ the memory test, Hallow Uninstall
+        // opens Windows Memory Diagnostic (Windows asks for admin, then the user picks "Restart now" or "next time"). Never in test mode.
+        public void ScheduleMemTest(Window owner)
+        {
+            if (SnapMode || Paths.TestMode) { Say("Test mode: Windows Memory Diagnostic would open now (nothing was started)."); return; }
+            if (MessageBox.Show(owner, "Open Windows Memory Diagnostic?\n\nWindows asks for admin, then lets you choose \"Restart now and check for problems\" or \"Check for problems the next time I start my computer\". Save your work first if you pick restart now. The test takes about 20-60 minutes; the result shows after Windows starts again (and on Hallow Doctor's Health page).", "Memory test", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+            try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "mdsched.exe")) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception e) { if (e.NativeErrorCode != 1223) Say("Couldn't open Windows Memory Diagnostic: " + Crash.NoPaths(e.Message)); }
+            catch (Exception e) { Say("Couldn't open Windows Memory Diagnostic: " + Crash.NoPaths(e.Message)); }
+        }
+        public void OpenInUninstall()
+        {
+            if (SnapMode || Paths.TestMode) { Say("Test mode: Hallow Uninstall would open now (nothing was started)."); return; }
+            var r = Family.Send("Uninstall", "open installed", 5000);
+            if (r != null && r.StartsWith("ok")) return;
+            try { if (File.Exists(Paths.UninstallExe)) Process.Start(new ProcessStartInfo(Paths.UninstallExe) { UseShellExecute = true }); else Say("Hallow Uninstall isn't installed."); }
+            catch (Exception e) { Say("Couldn't open Hallow Uninstall: " + Crash.NoPaths(e.Message)); }
+        }
+        public void OpenFolder(string dir) { if (SnapMode || Paths.TestMode) return; try { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); } catch { } }
+        public string ReportText() { return Report.Build(St, Steps, SnapMode ? "Windows 11 25H2 (build 26200)" : Crash.WindowsVersion(), SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current()); }
+
+        // ================================================================ look
+        public void ApplyLook(bool force)
+        {
+            var light = Look.Resolve(S.Look, Accent.FilePath); var acc = Accent.Pick(S.UseHallowAccent);
+            if (!force && light == Look.IsLight && acc == Accent.Hex) return;
+            Look.IsLight = light; Accent.Hex = acc; Program.LoadTheme(Application.Current); Look.TitleBars();
+            if (Win != null) Win.Rebuild();
+            WriteStatus(false);
+        }
+        void ShowCrashNotice()
+        {
+            var f = Crash.Files().FirstOrDefault(); if (f == null || f.Name == S.LastCrashShown) return;
+            S.LastCrashShown = f.Name; S.Save();
+            if (f.LastWriteTime < DateTime.Now.AddDays(-30)) return;
+            Message = "Hallow Doctor closed unexpectedly last time. A crash report was saved on this PC (Settings > About). Nothing was sent anywhere.";
+        }
+
+        // ================================================================ the family pipe (counts only)
+        bool OnUi(Action a) { var op = ui.BeginInvoke(a); return op.Wait(TimeSpan.FromSeconds(10)) == DispatcherOperationStatus.Completed; }
+        static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
+        public static readonly string[] Pages = { "crashes", "dumps", "patterns", "health", "steps", "report", "settings" };
+        public string Command(string line)
+        {
+            var l = (line ?? "").Trim(); if (l.Length == 0) return "error no command";
+            int sp = l.IndexOf(' '); var cmd = (sp < 0 ? l : l.Substring(0, sp)).ToLowerInvariant(); var arg = sp < 0 ? "" : l.Substring(sp + 1).Trim().ToLowerInvariant();
+            if (cmd == "ping") return Ok(new Dictionary<string, object> { { "app", "Doctor" }, { "version", Program.Version }, { "look", Look.IsLight ? "light" : "dark" } });
+            if (cmd == "status") { string json = null; return OnUi(() => json = StatusJson()) && json != null ? "ok " + json : "error busy"; }
+            if (cmd == "open") { string err = null; if (!OnUi(() => err = Open(arg))) return "error busy"; return err == null ? "ok" : "error " + err; }
+            if (cmd == "menu") { List<object> items = null; return OnUi(() => items = MenuItems()) ? Ok(new Dictionary<string, object> { { "app", "Doctor" }, { "items", items } }) : "error busy"; }
+            if (cmd == "invoke") { string err = null; if (!OnUi(() => err = Invoke(arg))) return "error busy"; return err == null ? "ok" : "error " + err; }
+            if (cmd == "quit") { if (Busy) return "error busy"; new Timer(_ => ui.BeginInvoke(new Action(Quit)), null, 300, Timeout.Infinite); return "ok"; }
+            return "error unknown command";
+        }
+        public string Open(string page)
+        {
+            var p = string.IsNullOrEmpty(page) ? "crashes" : page;
+            if (!Pages.Contains(p)) return "unknown page";
+            if (Win == null) return "no window";
+            Win.Go(p); Win.Bring(); return null;
+        }
+        public List<object> MenuItems()
+        {
+            Func<string, string, Dictionary<string, object>> it = (id, label) => new Dictionary<string, object> { { "id", id }, { "label", label } };
+            return new List<object> { it("crashes", "Crashes (" + St.F.Incidents.Count + ")"), it("patterns", "Patterns"), it("health", "Health"), it("steps", "Next steps (" + Steps.Count(s => !s.Done) + ")"),
+                new Dictionary<string, object> { { "id", "-" } }, it("refresh", "Refresh"), it("settings", "Settings") };
+        }
+        public string Invoke(string id)
+        {
+            if (Pages.Contains(id)) return Open(id);
+            if (id == "refresh") { Refresh(); return null; }
+            return "unknown item";
+        }
+        public string StatusJson()
+        {
+            var f = St.F ?? new Findings(); var h = St.H; var mt = f.LastMemTest; var top = St.P != null ? St.P.Top : null;
+            return Family.Json(new Dictionary<string, object> {
+                { "app", "Doctor" }, { "version", Program.Version }, { "updated", Family.Time(DateTime.Now) }, { "running", !exiting },
+                { "blueScreens", f.BlueScreens }, { "unexpectedShutdowns", f.HardShutdowns }, { "daysBack", S.DaysBack },
+                { "lastBlueScreen", LastBlueScreen(f) },
+                { "dumpsCopied", St.DumpFiles.Count }, { "dumpsAnalysed", St.Dumps.Count(d => d.Ok) }, { "cdbInstalled", St.CdbPath != null },
+                { "suspectDrivers", St.P == null ? 0 : St.P.TopSuspects(5).Count }, { "verdict", top == null ? "none" : top.Kind }, { "confidence", top == null ? "none" : top.Confidence.ToLowerInvariant().Replace(' ', '-') },
+                { "wheaErrors", f.Whea.Count }, { "memTest", mt == null ? "none" : mt.Passed == true ? "pass" : mt.Passed == false ? "fail" : "unknown" },
+                { "healthWarnings", h == null ? 0 : h.Warnings }, { "openSteps", Steps.Count(s => !s.Done) },
+                { "loading", Loading }, { "busy", Busy }, { "look", Look.IsLight ? "light" : "dark" }, { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
+        }
+        static string LastBlueScreen(Findings f) { var t = f.Incidents.Where(i => i.BlueScreen).Select(i => (DateTime?)i.Time).Max(); return t.HasValue ? Family.Time(t.Value) : null; }
+        public void WriteStatus(bool force)
+        {
+            if (SnapMode) return;
+            if (statusSoon == null) { statusSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; statusSoon.Tick += (s, e) => { statusSoon.Stop(); var json = StatusJson(); var key = System.Text.RegularExpressions.Regex.Replace(json, "\"updated\":\"[^\"]*\"", ""); if (key == lastStatus && !force) return; lastStatus = key; new Thread(() => Family.WriteStatus(json)) { IsBackground = true }.Start(); }; }
+            if (force) lastStatus = null;
+            statusSoon.Stop(); statusSoon.Start();
+        }
+        public void Quit()
+        {
+            if (exiting) return; exiting = true;
+            stopAnalyse = true;
+            try { Family.WriteStatus(StatusJson()); } catch { }
+            Family.Stopping = true;
+            if (Win != null) { Win.ClosingForQuit = true; Win.Close(); }
+            Application.Current.Shutdown();
+        }
+
+        // ================================================================ updates
+        GhRelease pending; public string UpdateText;
+        public void CheckForUpdate(bool manual)
+        {
+            if (Paths.TestMode || SnapMode) return;
+            if (manual) UpdateText = "Checking GitHub for a newer Hallow Doctor...";
+            new Thread(() =>
+            {
+                var r = Updater.Latest();
+                ui.BeginInvoke(new Action(() =>
+                {
+                    S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
+                    if (r == null) { if (manual) UpdateText = "Couldn't reach GitHub - try again later."; }
+                    else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
+                    else { pending = r; UpdateText = "Hallow Doctor v" + r.Version.ToString(2) + " is available."; if (!manual) Message = UpdateText + " Settings > About installs it."; }
+                    Fire();
+                }));
+            }) { IsBackground = true }.Start();
+        }
+        public bool HasUpdate { get { return pending != null; } }
+        public void InstallUpdate(Window owner)
+        {
+            if (pending == null) return;
+            if (Busy) { MessageBox.Show(owner, "Dumps are being copied or analysed - update when that's done.", "Update Hallow Doctor"); return; }
+            if (MessageBox.Show(owner, "Install Hallow Doctor v" + pending.Version.ToString(2) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself.", "Update Hallow Doctor", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            var r = pending; UpdateText = "Updating..."; Fire();
+            new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Doctor reopens by itself."; Fire(); })); }) { IsBackground = true }.Start();
+        }
+    }
+
+    // ---- "--probe": read-only counts and codes from this PC (developer check). No names, paths or settings are changed or printed.
+    public static class Probe
+    {
+        public static int Run()
+        {
+            var o = Family.ConsoleOut();
+            try
+            {
+                if (Paths.TestMode) { o.WriteLine("probe reads the real PC - not in test mode"); return 1; }
+                var src = Sources.Real(); string err;
+                var f = EventParse.Collect(src.Events.Read(90, false, out err));
+                o.WriteLine("events read: " + f.EventsRead + (err != null ? " (" + err + ")" : ""));
+                o.WriteLine("blue screens: " + f.BlueScreens + " (" + string.Join(", ", f.Incidents.Where(i => i.BlueScreen).Select(i => Bugchecks.Hex(i.Code))) + "), with dump: " + f.Incidents.Count(i => i.DumpFile != null));
+                o.WriteLine("unexpected shutdowns without a dump: " + f.HardShutdowns);
+                o.WriteLine("WHEA: " + f.Whea.Count + ", kernel driver installs: " + f.Drivers.Count(d => d.Kernel) + ", memory test: " + (f.LastMemTest == null ? "none" : f.LastMemTest.Result));
+                var h = HealthParse.Read(src.Health);
+                o.WriteLine("BIOS date known: " + (h.Bios != null && h.Bios.Date.HasValue) + ", RAM configured " + (h.Ram != null ? h.Ram.ConfiguredMTs : 0) + " rated " + (h.Ram != null ? h.Ram.RatedMTs : 0));
+                o.WriteLine("disks: " + h.Disks.Count + ", with NVMe log: " + h.Disks.Count(d => d.Source.StartsWith("the drive")) + ", counters need admin: " + h.Disks.Count(d => d.CountersNeedAdmin) + ", stability: " + (h.Stability.HasValue ? h.Stability.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "-"));
+                o.WriteLine("cdb found: " + (Cdb.Find(null) != null));
+                return 0;
+            }
+            catch (Exception e) { o.WriteLine("probe failed: " + Crash.NoPaths(e.Message)); return 1; }
+        }
+    }
+}

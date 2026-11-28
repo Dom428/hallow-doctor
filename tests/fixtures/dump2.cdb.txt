@@ -1,0 +1,501 @@
+
+************* Preparing the environment for Debugger Extensions Gallery repositories **************
+   ExtensionRepository : Implicit
+   UseExperimentalFeatureForNugetShare : true
+   AllowNugetExeUpdate : true
+   NonInteractiveNuget : true
+   AllowNugetMSCredentialProviderInstall : true
+   AllowParallelInitializationOfLocalRepositories : true
+   EnableRedirectToChakraJsProvider : false
+
+   -- Configuring repositories
+      ----> Repository : LocalInstalled, Enabled: true
+      ----> Repository : UserExtensions, Enabled: true
+
+>>>>>>>>>>>>> Preparing the environment for Debugger Extensions Gallery repositories completed, duration 0.000 seconds
+
+************* Waiting for Debugger Extensions Gallery to Initialize **************
+
+>>>>>>>>>>>>> Waiting for Debugger Extensions Gallery to Initialize completed, duration 0.125 seconds
+   ----> Repository : UserExtensions, Enabled: true, Packages count: 0
+   ----> Repository : LocalInstalled, Enabled: true, Packages count: 30
+
+Microsoft (R) Windows Debugger Version 10.0.28000.2526 AMD64
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+
+Loading Dump File [C:\Users\<user>\AppData\Local\HallowDoctor\dumps\031526-11562-01.dmp]
+Mini Kernel Dump File: Only registers and stack trace are available
+
+WARNING: TriageDumpDataExtArray.HeaderSize is 0
+WARNING: Failed to read dump data exension data
+
+************* Path validation summary **************
+Response                         Time (ms)     Location
+Deferred                                       srv*C:\ProgramData\Dbg\sym
+Symbol search path is: srv*C:\ProgramData\Dbg\sym
+Executable search path is: 
+Windows 10 Kernel Version 26100 MP (16 procs) Free x64
+Product: WinNt, suite: TerminalServer SingleUserTS
+Kernel base = 0xfffff801`b9c00000 PsLoadedModuleList = 0xfffff801`baaf5710
+Debug session time: Sun Mar 15 22:41:09.064 2026 (UTC + 1:00)
+System Uptime: 0 days 9:27:55.810
+Loading Kernel Symbols
+...............................................................
+................................................................
+................................................................
+..............................................
+Loading User Symbols
+PEB is paged out (Peb.Ldr = 00000089`95a96018).  Type ".hh dbgerr001" for details
+Loading unloaded module list
+...........................
+For analysis of this file, run !analyze -v
+11: kd> cdb: Reading initial command '!analyze -v; .echo HALLOW_LM_BEGIN; lm n; .echo HALLOW_LM_END; q'
+Loading Kernel Symbols
+...............................................................
+................................................................
+................................................................
+..............................................
+Loading User Symbols
+PEB is paged out (Peb.Ldr = 00000089`95a96018).  Type ".hh dbgerr001" for details
+Loading unloaded module list
+...........................
+*******************************************************************************
+*                                                                             *
+*                        Bugcheck Analysis                                    *
+*                                                                             *
+*******************************************************************************
+
+SYSTEM_SERVICE_EXCEPTION (3b)
+An exception happened while executing a system service routine.
+Arguments:
+Arg1: 00000000c0000005, Exception code that caused the BugCheck
+Arg2: fffff801b9e8aef4, Address of the instruction which caused the BugCheck
+Arg3: ffffce05dd8fe900, Address of the context record for the exception that caused the BugCheck
+Arg4: 0000000000000000, zero.
+
+Debugging Details:
+------------------
+
+
+KEY_VALUES_STRING: 1
+
+    Key  : Analysis.CPU.mSec
+    Value: 1187
+
+    Key  : Analysis.Elapsed.mSec
+    Value: 1264
+
+    Key  : Analysis.IO.Other.Mb
+    Value: 0
+
+    Key  : Analysis.IO.Read.Mb
+    Value: 1
+
+    Key  : Analysis.IO.Write.Mb
+    Value: 0
+
+    Key  : Analysis.Init.CPU.mSec
+    Value: 218
+
+    Key  : Analysis.Init.Elapsed.mSec
+    Value: 722
+
+    Key  : Analysis.Memory.CommitPeak.Mb
+    Value: 83
+
+    Key  : Analysis.Version.DbgEng
+    Value: 10.0.28000.2526
+
+    Key  : Analysis.Version.Description
+    Value: 10.2506.23.01 amd64fre
+
+    Key  : Analysis.Version.Ext
+    Value: 1.2506.23.1
+
+    Key  : Bugcheck.Code.LegacyAPI
+    Value: 0x3b
+
+    Key  : Bugcheck.Code.TargetModel
+    Value: 0x3b
+
+    Key  : Dump.Attributes.AsUlong
+    Value: 0x21008
+
+    Key  : Dump.Attributes.DiagDataWrittenToHeader
+    Value: 1
+
+    Key  : Dump.Attributes.ErrorCode
+    Value: 0x0
+
+    Key  : Dump.Attributes.KernelGeneratedTriageDump
+    Value: 1
+
+    Key  : Dump.Attributes.LastLine
+    Value: Dump completed successfully.
+
+    Key  : Dump.Attributes.ProgressPercentage
+    Value: 0
+
+    Key  : Failure.Bucket
+    Value: AV_nt!RtlRbRemoveNode
+
+    Key  : Failure.Exception.IP.Address
+    Value: 0xfffff801b9e8aef4
+
+    Key  : Failure.Exception.IP.Module
+    Value: nt
+
+    Key  : Failure.Exception.IP.Offset
+    Value: 0x28aef4
+
+    Key  : Failure.Hash
+    Value: {13e9a046-c56c-3b9a-eb63-7e68f916cda7}
+
+    Key  : Stack.Pointer
+    Value: PRCBException
+
+
+BUGCHECK_CODE:  3b
+
+BUGCHECK_P1: c0000005
+
+BUGCHECK_P2: fffff801b9e8aef4
+
+BUGCHECK_P3: ffffce05dd8fe900
+
+BUGCHECK_P4: 0
+
+FILE_IN_CAB:  031526-11562-01.dmp
+
+DUMP_FILE_ATTRIBUTES: 0x21008
+  Kernel Generated Triage Dump
+
+FAULTING_THREAD:  ffff860b07b65080
+
+CONTEXT:  ffffce05dd8fe900 -- (.cxr 0xffffce05dd8fe900)
+rax=00a0e4361e400000 rbx=ffff86081fec9da8 rcx=0000000000000000
+rdx=ffff860b066d5da8 rsi=0000000000000008 rdi=ffff860824cd9b58
+rip=fffff801b9e8aef4 rsp=fffff30976c46d00 rbp=0000000000000000
+ r8=0000000000000000  r9=ffff860824cd9b58 r10=ffff860b05486888
+r11=ffff860bb8513890 r12=00000000000000e8 r13=0000000000000000
+r14=0000000000000008 r15=0000000000000000
+iopl=0         nv up ei pl zr na po nc
+cs=0010  ss=0018  ds=002b  es=002b  fs=0053  gs=002b             efl=00050246
+nt!RtlRbRemoveNode+0x614:
+fffff801`b9e8aef4 f6401001        test    byte ptr [rax+10h],1 ds:002b:00a0e436`1e400010=??
+Resetting default scope
+
+BLACKBOXBSD: 1 (!blackboxbsd)
+
+
+BLACKBOXNTFS: 1 (!blackboxntfs)
+
+
+BLACKBOXPNP: 1 (!blackboxpnp)
+
+
+BLACKBOXWINLOGON: 1 (!blackboxwinlogon)
+
+
+CUSTOMER_CRASH_COUNT:  1
+
+PROCESS_NAME:  svchost.exe
+
+STACK_TEXT:  
+fffff309`76c46d00 fffff801`b9e8b995     : 00000000`00000001 00000000`00000000 ffff860b`b85002c0 00000000`e7086880 : nt!RtlRbRemoveNode+0x614
+fffff309`76c46d30 fffff801`b9e90e91     : 00000000`00000102 ffff860b`b8513880 ffff860b`07b65080 00000000`00000000 : nt!RtlpHpVsChunkSplit+0x45
+fffff309`76c46dd0 fffff801`b9e90bf7     : ffff860b`b85002c3 00000000`00000220 00000000`00000024 00000000`00240000 : nt!RtlpHpVsSlotAllocate+0x179
+fffff309`76c46e30 fffff801`b9e9f7d9     : 00000000`42536f49 00000000`00000024 00000000`00000000 ffff8608`1e400002 : nt!RtlpHpVsContextAllocate+0xd3
+fffff309`76c46ec0 fffff801`b9e9d832     : ffff860b`1e400001 fffff801`baa6d1c0 00000000`42536f49 00000000`00000000 : nt!ExAllocateHeapPool+0x1f39
+fffff309`76c47130 fffff801`ba787265     : 00000000`00000041 ffff8608`1fe870c0 ffff860b`180e5b40 860bf48a`0eb0fffd : nt!ExpAllocatePoolWithTagFromNode+0x52
+fffff309`76c47170 fffff801`ba7871f2     : ffff860b`180e5b40 00000000`00000001 00000000`00000041 fffff801`4b8dfc60 : nt!ExpAllocatePoolWithQuotaTag+0x55
+fffff309`76c47220 fffff801`ba488d84     : 00000000`00010000 fffff801`4b8dfc60 ffff860b`1518f0a0 00000000`00000000 : nt!ExAllocatePool2+0x102
+fffff309`76c47280 fffff801`ba2cd028     : ffff860b`07b65080 00000089`95c7e988 000005f7`c951d9c0 00000000`00000218 : nt!NtQueryInformationFile+0x334
+fffff309`76c473f0 00007ffb`26696604     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiSystemServiceCopyEnd+0x28
+00000089`95c7e968 00000000`00000000     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : 0x00007ffb`26696604
+
+
+SYMBOL_NAME:  nt!RtlRbRemoveNode+614
+
+MODULE_NAME: nt
+
+IMAGE_NAME:  ntkrnlmp.exe
+
+IMAGE_VERSION:  10.0.26100.6584
+
+STACK_COMMAND: .cxr 0xffffce05dd8fe900 ; kb
+
+BUCKET_ID_FUNC_OFFSET:  614
+
+FAILURE_BUCKET_ID:  AV_nt!RtlRbRemoveNode
+
+OSPLATFORM_TYPE:  x64
+
+OSNAME:  Windows 10
+
+FAILURE_ID_HASH:  {13e9a046-c56c-3b9a-eb63-7e68f916cda7}
+
+Followup:     MachineOwner
+---------
+
+HALLOW_LM_BEGIN
+start             end                 module name
+fffff801`48200000 fffff801`4863c000   win32kfull win32kfull.sys
+fffff801`48650000 fffff801`48676000   win32kbase_rs win32kbase_rs.sys
+fffff801`486a0000 fffff801`486b1000   dump_storport dump_storport.sys
+fffff801`48700000 fffff801`48739000   dump_storahci dump_storahci.sys
+fffff801`48770000 fffff801`48794000   dump_dumpfve dump_dumpfve.sys
+fffff801`487a0000 fffff801`487c0000   monitor  monitor.sys 
+fffff801`487d0000 fffff801`48821000   cdd      cdd.dll     
+fffff801`48830000 fffff801`4885b000   bfs      bfs.sys     
+fffff801`48870000 fffff801`48bb7000   win32kbase win32kbase.sys
+fffff801`48bc0000 fffff801`48bf4000   luafv    luafv.sys   
+fffff801`48c00000 fffff801`48c10000   ndistapi ndistapi.sys
+fffff801`48c20000 fffff801`48c36000   qwavedrv qwavedrv.sys
+fffff801`48c40000 fffff801`48c56000   condrv   condrv.sys  
+fffff801`48c60000 fffff801`48cba000   vbxhv    vbxhv.sys   
+fffff801`48cc0000 fffff801`48d24000   srvnet   srvnet.sys  
+fffff801`48d30000 fffff801`48d5f000   Ndu      Ndu.sys     
+fffff801`48d70000 fffff801`48e45000   peauth   peauth.sys  
+fffff801`48e80000 fffff801`48e9e000   wtd      wtd.sys     
+fffff801`48eb0000 fffff801`48ec6000   tcpipreg tcpipreg.sys
+fffff801`48ed0000 fffff801`48fc9000   srv2     srv2.sys    
+fffff801`49010000 fffff801`4910a000   xvdd     xvdd.sys    
+fffff801`49130000 fffff801`49155000   gameflt  gameflt.sys 
+fffff801`49160000 fffff801`49178000   KslD     KslD.sys    
+fffff801`49180000 fffff801`491a5000   WdNisDrv WdNisDrv.sys
+fffff801`491b0000 fffff801`491ba000   tlink    tlink.sys   
+fffff801`491c0000 fffff801`491ce000   WSDPrint WSDPrint.sys
+fffff801`491e0000 fffff801`491ef000   WSDScan  WSDScan.sys 
+fffff801`492a0000 fffff801`492a9000   klghid   klghid.sys  
+fffff801`492b0000 fffff801`492bc000   mshidkmdf mshidkmdf.sys
+fffff801`492d0000 fffff801`492f0000   rassstp  rassstp.sys 
+fffff801`49300000 fffff801`49320000   NDProxy  NDProxy.sys 
+fffff801`49330000 fffff801`4935b000   AgileVpn AgileVpn.sys
+fffff801`49360000 fffff801`49384000   rasl2tp  rasl2tp.sys 
+fffff801`49390000 fffff801`493b4000   raspptp  raspptp.sys 
+fffff801`493c0000 fffff801`493df000   raspppoe raspppoe.sys
+fffff801`49400000 fffff801`49616000   HTTP     HTTP.sys    
+fffff801`49620000 fffff801`4964a000   bowser   bowser.sys  
+fffff801`49650000 fffff801`4966d000   mpsdrv   mpsdrv.sys  
+fffff801`49680000 fffff801`49763000   mrxsmb   mrxsmb.sys  
+fffff801`49770000 fffff801`497cd000   mrxsmb20 mrxsmb20.sys
+fffff801`497e0000 fffff801`497f6000   mmcss    mmcss.sys   
+fffff801`4a4d0000 fffff801`4a4f7000   mcupdate mcupdate.dll
+fffff801`4b500000 fffff801`4b50b000   kdcom    kdcom.dll   
+fffff801`4b510000 fffff801`4b51d000   symcryptk symcryptk.dll
+fffff801`4b530000 fffff801`4b55b000   tm       tm.sys      
+fffff801`4b560000 fffff801`4b5ed000   CLFS     CLFS.SYS    
+fffff801`4b600000 fffff801`4b6e9000   cng      cng.sys     
+fffff801`4b6f0000 fffff801`4b705000   winaccel winaccel.sys
+fffff801`4b710000 fffff801`4b72d000   PSHED    PSHED.dll   
+fffff801`4b740000 fffff801`4b74d000   BOOTVID  BOOTVID.dll 
+fffff801`4b760000 fffff801`4b878000   clipsp   clipsp.sys  
+fffff801`4b880000 fffff801`4b911000   FLTMGR   FLTMGR.SYS  
+fffff801`4b920000 fffff801`4b956000   ksecdd   ksecdd.sys  
+fffff801`4b960000 fffff801`4b9c5000   msrpc    msrpc.sys   
+fffff801`4b9d0000 fffff801`4b9e2000   cmimcext cmimcext.sys
+fffff801`4b9f0000 fffff801`4ba06000   werkernel werkernel.sys
+fffff801`4ba10000 fffff801`4ba1d000   ntosext  ntosext.sys 
+fffff801`4ba30000 fffff801`4baf7000   win32k   win32k.sys  
+fffff801`4bb00000 fffff801`4bb20000   watchdog watchdog.sys
+fffff801`4bb30000 fffff801`4c041000   dxgkrnl  dxgkrnl.sys 
+fffff801`4c050000 fffff801`4c05d000   WMILIB   WMILIB.SYS  
+fffff801`4c070000 fffff801`4c18e000   CI       CI.dll      
+fffff801`4c1a0000 fffff801`4c1c0000   globmerger globmerger.sys
+fffff801`4c1d0000 fffff801`4c2c0000   Wdf01000 Wdf01000.sys
+fffff801`4c2d0000 fffff801`4c2e7000   WDFLDR   WDFLDR.SYS  
+fffff801`4c2f0000 fffff801`4c303000   WppRecorder WppRecorder.sys
+fffff801`4c310000 fffff801`4c31f000   PRM      PRM.sys     
+fffff801`4c330000 fffff801`4c35a000   acpiex   acpiex.sys  
+fffff801`4c360000 fffff801`4c36f000   msseccore msseccore.sys
+fffff801`4c380000 fffff801`4c456000   ACPI     ACPI.sys    
+fffff801`4c460000 fffff801`4c46d000   msisadrv msisadrv.sys
+fffff801`4c480000 fffff801`4c512000   pci      pci.sys     
+fffff801`4c520000 fffff801`4c57a000   tpm      tpm.sys     
+fffff801`4cb30000 fffff801`4cb3e000   amdwps   amdwps.sys  
+fffff801`4cb50000 fffff801`4cb68000   WindowsTrustedRT WindowsTrustedRT.sys
+fffff801`4cb70000 fffff801`4cc13000   intelpep intelpep.sys
+fffff801`4cc20000 fffff801`4cc2c000   WindowsTrustedRTProxy WindowsTrustedRTProxy.sys
+fffff801`4cc40000 fffff801`4cc53000   IntelPMT IntelPMT.sys
+fffff801`4cc60000 fffff801`4cc77000   pcw      pcw.sys     
+fffff801`4cc80000 fffff801`4cc9c000   vdrvroot vdrvroot.sys
+fffff801`4ccb0000 fffff801`4cce5000   pdc      pdc.sys     
+fffff801`4ccf0000 fffff801`4cd08000   CEA      CEA.sys     
+fffff801`4cd10000 fffff801`4cd46000   partmgr  partmgr.sys 
+fffff801`4cd50000 fffff801`4ce48000   spaceport spaceport.sys
+fffff801`4ce50000 fffff801`4ce6e000   volmgr   volmgr.sys  
+fffff801`4ce80000 fffff801`4cee7000   volmgrx  volmgrx.sys 
+fffff801`4cef0000 fffff801`4cf13000   mountmgr mountmgr.sys
+fffff801`4cf20000 fffff801`4cf59000   storahci storahci.sys
+fffff801`4cf60000 fffff801`4d1dc000   storport storport.sys
+fffff801`4d1f0000 fffff801`4d240000   stornvme stornvme.sys
+fffff801`4d250000 fffff801`4d278000   EhStorClass EhStorClass.sys
+fffff801`4d2b0000 fffff801`4d2cd000   fileinfo fileinfo.sys
+fffff801`4d2e0000 fffff801`4d327000   Wof      Wof.sys     
+fffff801`4d7d0000 fffff801`4d878000   WdFilter WdFilter.sys
+fffff801`4d880000 fffff801`4dc09000   Ntfs     Ntfs.sys    
+fffff801`4dc10000 fffff801`4dc1f000   Fs_Rec   Fs_Rec.sys  
+fffff801`4dc30000 fffff801`4de06000   ndis     ndis.sys    
+fffff801`4de10000 fffff801`4dec5000   NETIO    NETIO.SYS   
+fffff801`4ded0000 fffff801`4df08000   ksecpkg  ksecpkg.sys 
+fffff801`4df10000 fffff801`4df34000   Kerb3961Kernel Kerb3961Kernel.sys
+fffff801`4df60000 fffff801`4e2b9000   tcpip    tcpip.sys   
+fffff801`4e2c0000 fffff801`4e349000   fwpkclnt fwpkclnt.sys
+fffff801`4e350000 fffff801`4e389000   wfplwfs  wfplwfs.sys 
+fffff801`4e390000 fffff801`4e47c000   fvevol   fvevol.sys  
+fffff801`4e490000 fffff801`4e49b000   volume   volume.sys  
+fffff801`4e4a0000 fffff801`4e525000   volsnap  volsnap.sys 
+fffff801`4e530000 fffff801`4e580000   rdyboost rdyboost.sys
+fffff801`4e590000 fffff801`4e5ad000   nvmedisk nvmedisk.sys
+fffff801`4e5c0000 fffff801`4e5eb000   mup      mup.sys     
+fffff801`4e5f0000 fffff801`4e604000   iorate   iorate.sys  
+fffff801`4e630000 fffff801`4e651000   disk     disk.sys    
+fffff801`4e660000 fffff801`4e6dc000   CLASSPNP CLASSPNP.SYS
+fffff801`8e400000 fffff801`8e439000   cdrom    cdrom.sys   
+fffff801`8e440000 fffff801`8e458000   filecrypt filecrypt.sys
+fffff801`8e460000 fffff801`8e470000   tbs      tbs.sys     
+fffff801`8e480000 fffff801`8e4b5000   UCPD     UCPD.sys    
+fffff801`8e4c0000 fffff801`8e4cd000   Null     Null.SYS    
+fffff801`8e4e0000 fffff801`8e4ea000   Beep     Beep.SYS    
+fffff801`8e4f0000 fffff801`8e501000   uiomap   uiomap.sys  
+fffff801`8e510000 fffff801`8e52a000   BasicDisplay BasicDisplay.sys
+fffff801`8e530000 fffff801`8e543000   BasicRender BasicRender.sys
+fffff801`8e550000 fffff801`8e56c000   Npfs     Npfs.SYS    
+fffff801`8e580000 fffff801`8e594000   Msfs     Msfs.SYS    
+fffff801`8e5a0000 fffff801`8e5e5000   CimFS    CimFS.SYS   
+fffff801`8e5f0000 fffff801`8e61a000   tdx      tdx.sys     
+fffff801`8e620000 fffff801`8e631000   TDI      TDI.SYS     
+fffff801`8e640000 fffff801`8e699000   netbt    netbt.sys   
+fffff801`8e6a0000 fffff801`8e6b6000   afunix   afunix.sys  
+fffff801`8e6c0000 fffff801`8e777000   afd      afd.sys     
+fffff801`8e780000 fffff801`8e79e000   vwififlt vwififlt.sys
+fffff801`8e7b0000 fffff801`8e7e2000   pacer    pacer.sys   
+fffff801`8e7f0000 fffff801`8e808000   ndiscap  ndiscap.sys 
+fffff801`8e810000 fffff801`8e829000   netbios  netbios.sys 
+fffff801`8e830000 fffff801`8e90d000   Vid      Vid.sys     
+fffff801`8e920000 fffff801`8e949000   winhvr   winhvr.sys  
+fffff801`8e950000 fffff801`8e9de000   rdbss    rdbss.sys   
+fffff801`8e9f0000 fffff801`8ea8a000   csc      csc.sys     
+fffff801`8ea90000 fffff801`8eaa3000   nsiproxy nsiproxy.sys
+fffff801`8eab0000 fffff801`8eac0000   npsvctrig npsvctrig.sys
+fffff801`8ead0000 fffff801`8eae1000   mssmbios mssmbios.sys
+fffff801`8eaf0000 fffff801`8eb21000   dfsc     dfsc.sys    
+fffff801`8eb80000 fffff801`8eb9e000   bam      bam.sys     
+fffff801`8ebb0000 fffff801`8ec0d000   ahcache  ahcache.sys 
+fffff801`8ecb0000 fffff801`8ecbc000   pshield  pshield.sys 
+fffff801`8ecf0000 fffff801`8ed4e000   netadaptercx netadaptercx.sys
+fffff801`8ed60000 fffff801`8ed7f000   ExecutionContext ExecutionContext.sys
+fffff801`8ed90000 fffff801`8eda4000   CompositeBus CompositeBus.sys
+fffff801`8edb0000 fffff801`8edc1000   kdnic    kdnic.sys   
+fffff801`8edd0000 fffff801`8ede6000   umbus    umbus.sys   
+fffff801`8edf0000 fffff801`8edfe000   wmiacpi  wmiacpi.sys 
+fffff801`8ee10000 fffff801`8eed2000   USBXHCI  USBXHCI.SYS 
+fffff801`8eee0000 fffff801`8ef8a000   Usb4HostRouter Usb4HostRouter.sys
+fffff801`8ef90000 fffff801`8efaa000   HIDPARSE HIDPARSE.SYS
+fffff801`8f050000 fffff801`8f073000   BTHUSB   BTHUSB.sys  
+fffff801`8f080000 fffff801`8f0f8000   UnionFS  UnionFS.sys 
+fffff801`8f100000 fffff801`8f11a000   lltdio   lltdio.sys  
+fffff801`8f120000 fffff801`8f16a000   psdivert psdivert.sys
+fffff801`8f170000 fffff801`8f18e000   rspndr   rspndr.sys  
+fffff801`8f1a0000 fffff801`8f1c0000   wanarp   wanarp.sys  
+fffff801`8f1d0000 fffff801`8f1e9000   ndisuio  ndisuio.sys 
+fffff801`8f280000 fffff801`8f2a8000   crashdmp crashdmp.sys
+fffff801`8f2b0000 fffff801`8f3a5000   nwifi    nwifi.sys   
+fffff801`8f3b0000 fffff801`8f3f0000   ndiswan  ndiswan.sys 
+fffff801`8f400000 fffff801`8f475000   portcls  portcls.sys 
+fffff801`8f480000 fffff801`8f4a0000   drmk     drmk.sys    
+fffff801`8f4b0000 fffff801`8f537000   ks       ks.sys      
+fffff801`8f8f0000 fffff801`8f900000   vwifibus vwifibus.sys
+fffff801`8fe70000 fffff801`8ff9c000   WifiCx   WifiCx.sys  
+fffff801`8ffb0000 fffff801`8fff8000   ucx01000 ucx01000.sys
+fffff801`90000000 fffff801`96d45000   nvlddmkm nvlddmkm.sys
+fffff801`96d50000 fffff801`96d83000   HDAudBus HDAudBus.sys
+fffff801`96d90000 fffff801`96ddf000   HIDCLASS HIDCLASS.SYS
+fffff801`96e20000 fffff801`96e3c000   SpbCx    SpbCx.sys   
+fffff801`96e50000 fffff801`96e9a000   amdppm   amdppm.sys  
+fffff801`96eb0000 fffff801`96ec3000   UEFI     UEFI.sys    
+fffff801`96ef0000 fffff801`96f03000   ksthunk  ksthunk.sys 
+fffff801`96f20000 fffff801`96f2e000   NdisVirtualBus NdisVirtualBus.sys
+fffff801`96f40000 fffff801`96f4c000   swenum   swenum.sys  
+fffff801`96f60000 fffff801`96f70000   ewbus    ewbus.sys   
+fffff801`96fa0000 fffff801`96fb4000   klgbus   klgbus.sys  
+fffff801`96fc0000 fffff801`96fd0000   rdpbus   rdpbus.sys  
+fffff801`96fe0000 fffff801`96ff6000   ewvad    ewvad.sys   
+fffff801`97000000 fffff801`970b4000   UsbHub3  UsbHub3.sys 
+fffff801`970c0000 fffff801`970d0000   USBD     USBD.SYS    
+fffff801`970e0000 fffff801`97103000   rhproxy  rhproxy.sys 
+fffff801`97130000 fffff801`97165000   UcmCx    UcmCx.sys   
+fffff801`97190000 fffff801`971b2000   nvhda64v nvhda64v.sys
+fffff801`971c0000 fffff801`972b7000   Usb4DeviceRouter Usb4DeviceRouter.sys
+fffff801`97310000 fffff801`97344000   usbccgp  usbccgp.sys 
+fffff801`97350000 fffff801`97373000   WinUSB   WinUSB.SYS  
+fffff801`97380000 fffff801`97394000   hidusb   hidusb.sys  
+fffff801`9d5b0000 fffff801`9d5e5000   msgpioclx msgpioclx.sys
+fffff801`9d600000 fffff801`9d6b8000   Acx01000 Acx01000.sys
+fffff801`9d6c0000 fffff801`9d6d6000   vhf      vhf.sys     
+fffff801`9d7b0000 fffff801`9d7c2000   mouhid   mouhid.sys  
+fffff801`9d7d0000 fffff801`9d7e6000   mouclass mouclass.sys
+fffff801`9d7f0000 fffff801`9d804000   kbdhid   kbdhid.sys  
+fffff801`9d810000 fffff801`9d826000   kbdclass kbdclass.sys
+fffff801`9d830000 fffff801`9d894000   usbaudio2 usbaudio2.sys
+fffff801`9d8a0000 fffff801`9d8ce000   bindflt  bindflt.sys 
+fffff801`9d8e0000 fffff801`9d8fc000   mslldp   mslldp.sys  
+fffff801`9d910000 fffff801`9d94e000   rfcomm   rfcomm.sys  
+fffff801`9d960000 fffff801`9d984000   BthEnum  BthEnum.sys 
+fffff801`9d990000 fffff801`9d9b8000   bthpan   bthpan.sys  
+fffff801`9d9c0000 fffff801`9d9e7000   Microsoft_Bluetooth_Legacy_LEEnumerator Microsoft.Bluetooth.Legacy.LEEnumerator.sys
+fffff801`9d9f0000 fffff801`9da5b000   fastfat  fastfat.SYS 
+fffff801`9da60000 fffff801`9db87000   dxgmms2  dxgmms2.sys 
+fffff801`9db90000 fffff801`9dbf3000   WUDFRd   WUDFRd.sys  
+fffff801`9dc00000 fffff801`9dc3d000   wcifs    wcifs.sys   
+fffff801`9dc50000 fffff801`9dce5000   cldflt   cldflt.sys  
+fffff801`9dcf0000 fffff801`9df35000   BTHport  BTHport.sys 
+fffff801`9df40000 fffff801`9df8a000   usbaudio usbaudio.sys
+fffff801`9dfe0000 fffff801`9dffb000   storqosflt storqosflt.sys
+fffff801`b9c00000 fffff801`bb050000   nt       ntkrnlmp.exe
+fffff801`bb400000 fffff801`bb406000   hal      hal.dll     
+
+Unloaded modules:
+fffff801`49e30000 fffff801`49f5e000   grail.sys
+fffff801`9e100000 fffff801`a3f77000   GRAIL-CORE31
+fffff801`499f0000 fffff801`49e26000   GRAIL-CORE20
+fffff801`4d280000 fffff801`4d2ac000   WinSetupMon.
+fffff801`a4c30000 fffff801`a4d5e000   grail.sys
+fffff801`9edb0000 fffff801`a4c27000   GRAIL-CORE31
+fffff801`4abe0000 fffff801`4b016000   GRAIL-CORE20
+fffff801`a3ed0000 fffff801`a3ffe000   grail.sys
+fffff801`4ada0000 fffff801`4b1d6000   GRAIL-CORE20
+fffff801`9e050000 fffff801`a3ec7000   GRAIL-CORE31
+fffff801`49110000 fffff801`49121000   mshidkmdf.sy
+fffff801`48ff0000 fffff801`49004000   WSDScan.sys
+fffff801`48fd0000 fffff801`48fe3000   WSDPrint.sys
+fffff801`48c20000 fffff801`48c34000   WSDScan.sys
+fffff801`48c00000 fffff801`48c13000   WSDPrint.sys
+fffff801`48e50000 fffff801`48e73000   NetworkPriva
+fffff801`8f2d0000 fffff801`8f2e6000   dump_storpor
+fffff801`8f330000 fffff801`8f36e000   dump_storahc
+fffff801`8f3a0000 fffff801`8f3c9000   dump_dumpfve
+fffff801`9d8a0000 fffff801`9d908000   WUDFRd.sys
+fffff801`8eb30000 fffff801`8eb55000   dam.sys
+fffff801`8eb60000 fffff801`8eb79000   KMPDC.sys
+fffff801`4c720000 fffff801`4c72e000   WdBoot.sys
+fffff801`4e610000 fffff801`4e626000   hwpolicy.sys
+fffff801`4d330000 fffff801`4d7cf000   wesp.sys
+fffff801`4c580000 fffff801`4c712000   wesp_elam.sy
+HALLOW_LM_END
+quit:
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\atlmfc.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\concurrency.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\cpp_rest.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Kernel.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\ObjectiveC.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\stl.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Usb4Kd.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Data.Json.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Devices.Geolocation.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Devices.Sensors.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\Windows.Media.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\windows.natvis'
+NatVis script unloaded from 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\Visualizers\winrt.natvis'

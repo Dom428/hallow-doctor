@@ -1,0 +1,30 @@
+# Hallow Doctor - roadmap
+
+## 1.0 (this version)
+- Crash timeline from the event log (1001 / 41 / 6008), codes in plain words, hard shutdowns ("power loss or hard freeze").
+- Copy minidumps with one UAC prompt (hash-checked helper, one task); cdb `!analyze -v` + `lm n` per dump, cached.
+- Windows-vs-third-party module classification (inbox list + file company / signer) with driver kinds and risk weights.
+- Pattern finder: in every crash / sometimes / recently unloaded / on the stack / installed before the first crash; honest verdicts.
+- Health: RAM speed vs rated (EXPO / XMP), memory test result + scheduling, BIOS age, disks (NVMe health log), WHEA, stability index.
+- Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
+- Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
+
+## 1.1 - next
+- **Watch mode**: notice a new 1001 / 41 event while running (EventLogWatcher) and offer "Copy and analyse the new dump".
+- **Before / after**: mark a change ("removed the emulator", "EXPO off") on the timeline; show crash-free days since each change.
+- **More from cdb**: `!thread` / `.cxr` stack of the faulting thread when `!analyze` used the bugcheck stack; `lmvm <module>` for the
+  faulting third-party module's timestamp and version.
+- **Driver age**: for third-party drivers in every crash, the file date / version from the DriverStore, flagging drivers older than
+  the Windows build.
+- **WHEA details**: decode the error record (processor core / memory bank / PCIe device) from the event's raw data.
+
+## 1.2
+- **SATA SMART** (reallocated / pending sectors) through an opt-in admin read, added to the same helper as an explicit second task.
+- **Kernel / full memory dumps** (`C:\Windows\MEMORY.DMP`): offer to copy only when there are no minidumps; warn about size.
+- **Reliability Monitor history**: the stability index over time as a small chart next to the crash timeline.
+- Report: an optional "include driver list" appendix for forums that ask for it.
+
+## Later / ideas
+- Hallow Hub card: "4 blue screens this month - likely RAM or a driver" with Open Patterns.
+- Read the BIOS vendor's latest version (needs a per-vendor lookup - opt-in, network).
+- A guided "Driver Verifier session" that only *explains* each step and reads the resulting dump - still never turning it on itself.
