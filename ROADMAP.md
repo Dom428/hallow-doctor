@@ -1,6 +1,9 @@
 # Hallow Doctor - roadmap
 
-## 1.0 (this version)
+## 1.1 (this version)
+- A cleaner, calmer look matching Hallow Hub: text tabs, borderless cards, quiet buttons, a slim status bar.
+
+## 1.0
 - Crash timeline from the event log (1001 / 41 / 6008), codes in plain words, hard shutdowns ("power loss or hard freeze").
 - Copy minidumps with one UAC prompt (hash-checked helper, one task); cdb `!analyze -v` + `lm n` per dump, cached.
 - Windows-vs-third-party module classification (inbox list + file company / signer) with driver kinds and risk weights.
@@ -9,7 +12,7 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.1 - next
+## 1.2 - next
 - **Watch mode**: notice a new 1001 / 41 event while running (EventLogWatcher) and offer "Copy and analyse the new dump".
 - **Before / after**: mark a change ("removed the emulator", "EXPO off") on the timeline; show crash-free days since each change.
 - **More from cdb**: `!thread` / `.cxr` stack of the faulting thread when `!analyze` used the bugcheck stack; `lmvm <module>` for the

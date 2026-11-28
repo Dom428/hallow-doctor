@@ -1,4 +1,7 @@
-HALLOW DOCTOR 1.0 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.1 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.1
+- A cleaner, calmer look matching Hallow Hub: text tabs along the top, borderless cards, quiet buttons, a slim status bar.
 
 HOW TO INSTALL
 1. Right-click the zip > Properties > tick "Unblock" > OK

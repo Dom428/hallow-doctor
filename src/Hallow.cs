@@ -159,10 +159,12 @@ namespace HallowDoctor
         public static Style St(string key) { return (Style)Application.Current.FindResource(key); }
         public static TextBlock Heading(string text) { return new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6), Foreground = Res("Text") }; }
         public static TextBlock Small(string text) { return new TextBlock { Text = text, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Foreground = Res("Muted"), Margin = new Thickness(0, 2, 0, 0) }; }
-        public static TextBlock Label(string text) { return new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Pal.B("#A98BE0"), Margin = new Thickness(0, 0, 0, 8) }; }
+        // v1.1: section labels are small, uppercase and muted (the accent is kept for the one main action)
+        public static TextBlock Label(string text) { return new TextBlock { Text = (text ?? "").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Res("Muted"), Margin = new Thickness(0, 0, 0, 8) }; }
         public static Button Btn(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Btn"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
-        public static Button IconBtn(string label, string tip, Action click) { var b = Btn(label, tip ?? label, click); b.Tag = "icon"; b.Padding = new Thickness(9, 7, 9, 7); return b; }
-        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), BorderBrush = Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 14, 18, 16), Margin = new Thickness(0, 0, 0, 12), Child = child }; }
+        public static Button Ghost(string label, string tip, Action click) { var b = new Button { Content = label, Style = St("Ghost"), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
+        public static Button IconBtn(string label, string tip, Action click) { var b = Ghost(label, tip ?? label, click); b.Tag = "icon"; b.Padding = new Thickness(9, 7, 9, 7); return b; }
+        public static Border Card(UIElement child) { return new Border { Background = Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(20, 16, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child }; }
         public static CheckBox Switch(string text, bool on, Action<bool> changed)
         {
             var c = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on, Style = St("Switch"), Margin = new Thickness(0, 4, 0, 4) };

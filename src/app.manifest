@@ -2,7 +2,7 @@
 <!-- Hallow Doctor's application manifest, embedded by build.ps1 (csc /win32manifest). Per-monitor DPI aware v2 (like Hallow Capture 1.1),
      so text is sharp and correctly sized on every monitor, also with mixed scales. Runs as the user: only its helper asks for admin, when you press "Copy crash dumps". -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="Hallow.Doctor" type="win32"/>
+  <assemblyIdentity version="1.1.0.0" name="Hallow.Doctor" type="win32"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

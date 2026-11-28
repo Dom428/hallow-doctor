@@ -43,13 +43,11 @@ namespace HallowDoctor
         public void Rebuild()
         {
             Ui.Prepare(this);
-            var root = new Grid();
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(212) });
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            root.Children.Add(Nav());
+            // v1.1: text tabs along the top (settings behind the gear), a slim status bar at the bottom
             var right = new DockPanel { LastChildFill = true };
+            var top = Nav(); DockPanel.SetDock(top, Dock.Top); right.Children.Add(top);
+            var bar = StatusBar(); DockPanel.SetDock(bar, Dock.Bottom); right.Children.Add(bar);
             if (!string.IsNullOrEmpty(C.Message)) { var m = MessageBar(C.Message, () => C.Say(null)); DockPanel.SetDock(m, Dock.Top); right.Children.Add(m); }
-            if (C.Progress != null) { var m = MessageBar(C.Progress, null); DockPanel.SetDock(m, Dock.Top); right.Children.Add(m); }
             UIElement body;
             switch (Page)
             {
@@ -62,8 +60,7 @@ namespace HallowDoctor
                 default: body = CrashesPage(); break;
             }
             right.Children.Add(body);
-            Grid.SetColumn(right, 1); root.Children.Add(right);
-            Content = root;
+            Content = right;
             if (scroll != null && keepScroll > 0) { var k = keepScroll; scroll.Loaded += (s, e) => scroll.ScrollToVerticalOffset(k); scroll.ScrollToVerticalOffset(k); }
             keepScroll = 0;
         }
@@ -80,7 +77,7 @@ namespace HallowDoctor
             if (close != null) { var x = Ui.IconBtn("x", "Dismiss", close); DockPanel.SetDock(x, Dock.Right); g.Children.Add(x); }
             var ic = Ic(close == null ? "spinner" : "circle-info", 15, Accent.Brush); ic.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(ic, Dock.Left); g.Children.Add(ic);
             var tb = Wrap(text, "Text"); tb.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(tb);
-            return new Border { Child = g, Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(24, 8, 16, 8), MinHeight = 40 };
+            return new Border { Child = g, Background = Ui.Res("Panel"), Padding = new Thickness(24, 8, 16, 8), MinHeight = 40 };
         }
         UIElement Header(string title, string sub, params UIElement[] right)
         {
@@ -122,7 +119,7 @@ namespace HallowDoctor
         }
         ScrollViewer Scroller(UIElement child) { var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = child, Focusable = false }; scroll = sv; return sv; }
         static StackPanel PageStack() { return new StackPanel { Margin = new Thickness(28, 22, 28, 24), MaxWidth = 980, HorizontalAlignment = HorizontalAlignment.Stretch }; }
-        static UIElement Line() { return new Border { Height = 1, Background = Ui.Res("Line"), Margin = new Thickness(0, 10, 0, 10) }; }
+        static UIElement Line() { return new Border { Height = 0, Margin = new Thickness(0, 8, 0, 8) }; }   // v1.1: space, not a rule, between rows
         static UIElement Row(string label, string value)
         {
             var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
@@ -141,64 +138,78 @@ namespace HallowDoctor
             sp.Children.Add(top);
             sp.Children.Add(new TextBlock { Text = number, FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), Margin = new Thickness(0, 4, 0, 0) });
             if (sub != null) { var s = WrapMuted(sub); sp.Children.Add(s); }
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 0, 12, 12), Child = sp };
+            return new Border { Background = Ui.Res("Panel"), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 14, 18, 16), Margin = new Thickness(0, 0, 12, 12), Child = sp };
         }
         static UniformGrid Tiles(params UIElement[] t) { var g = new UniformGrid { Columns = t.Length, Rows = 1, Margin = new Thickness(0, 0, -12, 0) }; foreach (var x in t) g.Children.Add(x); return g; }
         static TextBox CodeBox(string text) { return new TextBox { Style = Ui.St("Code"), Text = text, TextWrapping = TextWrapping.Wrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, 4, 0, 0) }; }
         static Button AccentBtn(string label, string tip, Action click) { var b = new Button { Content = label, Style = Ui.St("Accent"), Padding = new Thickness(16, 8, 16, 8), ToolTip = tip }; if (click != null) b.Click += (s, e) => click(); return b; }
 
         // ================================================================ navigation
+        // v1.1: the top bar - the app's name, text tabs (accent underline on the open page), the settings gear on the right
         UIElement Nav()
         {
-            var sp = new StackPanel { Margin = new Thickness(12, 16, 12, 12) };
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 18) };
-            brand.Children.Add(new Image { Source = Program.AppIcon(), Width = 26, Height = 26, Margin = new Thickness(0, 0, 10, 0) });
-            var bt = new StackPanel(); bt.Children.Add(T("Hallow Doctor", 14.5, "Text", FontWeights.SemiBold)); bt.Children.Add(Muted("Crash checkup"));
-            brand.Children.Add(bt); sp.Children.Add(brand);
-            var f = C.St.F;
-            sp.Children.Add(NavItem("crashes", "heart-crack", "Crashes", f.Incidents.Count.ToString()));
-            sp.Children.Add(NavItem("dumps", "file-lines", "Dumps", C.St.DumpFiles.Count.ToString()));
-            sp.Children.Add(NavItem("patterns", "chart-line", "Patterns", null));
-            sp.Children.Add(NavItem("health", "heart-pulse", "Health", C.St.H != null && C.St.H.Warnings > 0 ? C.St.H.Warnings.ToString() : null));
-            sp.Children.Add(NavItem("steps", "list-check", "Next steps", C.Steps.Count(s => !s.Done).ToString()));
-            sp.Children.Add(NavItem("report", "file-export", "Report", null));
-            sp.Children.Add(NavItem("settings", "gear", "Settings", null));
-            var dock = new DockPanel();
-            var foot = new StackPanel { Margin = new Thickness(20, 0, 16, 16) };
-            if (C.Loading) foot.Children.Add(Muted("Reading..."));
-            else if (C.LastRead.HasValue) foot.Children.Add(Muted("Read " + C.LastRead.Value.ToString("HH:mm", CultureInfo.InvariantCulture) + " (F5 refreshes)"));
-            foot.Children.Add(Muted("v" + Program.Version));
-            DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot); dock.Children.Add(sp);
-            return new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(0, 0, 1, 0), Child = dock };
-        }
-        UIElement NavItem(string page, string icon, string label, string count)
-        {
-            bool on = Page == page;
-            var g = new Grid { Height = 38 };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+            var g = new Grid { Height = 52 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var ic = Ic(icon, 14, on ? Accent.Brush : Ui.Res("Muted")); ic.HorizontalAlignment = HorizontalAlignment.Center; g.Children.Add(ic);
-            var t = T(label, 13, "Text", on ? FontWeights.SemiBold : FontWeights.Normal); Grid.SetColumn(t, 1); g.Children.Add(t);
-            if (count != null) { var n = Muted(count); n.Margin = new Thickness(0, 0, 10, 0); Grid.SetColumn(n, 2); g.Children.Add(n); }
-            var b = new Border { Child = g, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 3), Background = on ? Ui.Res("SelBg") : Brushes.Transparent, Cursor = Cursors.Hand };
-            b.MouseEnter += (s, e) => { if (!on) b.Background = Ui.Res("HoverBg"); };
-            b.MouseLeave += (s, e) => { if (!on) b.Background = Brushes.Transparent; };
-            b.MouseLeftButtonUp += (s, e) => Go(page);
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            brand.Children.Add(new Image { Source = Program.AppIcon(), Width = 22, Height = 22, Margin = new Thickness(0, 0, 9, 0) });
+            brand.Children.Add(T("Hallow Doctor", 14, "Text", FontWeights.SemiBold));
+            g.Children.Add(brand);
+            var tabs = new StackPanel { Orientation = Orientation.Horizontal, ClipToBounds = true };
+            var f = C.St.F;
+            tabs.Children.Add(NavItem("crashes", "Crashes", f.Incidents.Count.ToString()));
+            tabs.Children.Add(NavItem("dumps", "Dumps", C.St.DumpFiles.Count.ToString()));
+            tabs.Children.Add(NavItem("patterns", "Patterns", null));
+            tabs.Children.Add(NavItem("health", "Health", C.St.H != null && C.St.H.Warnings > 0 ? C.St.H.Warnings.ToString() : null));
+            tabs.Children.Add(NavItem("steps", "Next steps", C.Steps.Count(s => !s.Done).ToString()));
+            tabs.Children.Add(NavItem("report", "Report", null));
+            Grid.SetColumn(tabs, 1); g.Children.Add(tabs);
+            var gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", IsChecked = Page == "settings", Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            gear.Click += (s, e) => Go("settings");
+            System.Windows.Automation.AutomationProperties.SetName(gear, "Settings");
+            Grid.SetColumn(gear, 2); g.Children.Add(gear);
+            return new Border { Background = Ui.Res("Bg"), Child = g };
+        }
+        UIElement NavItem(string page, string label, string count)
+        {
+            var tb = new TextBlock(); tb.Inlines.Add(new System.Windows.Documents.Run(label));
+            if (count != null) tb.Inlines.Add(new System.Windows.Documents.Run("  " + count) { FontWeight = FontWeights.Normal, Foreground = Ui.Res("Muted") });
+            var b = new ToggleButton { Content = tb, Style = Ui.St("Tab"), IsChecked = Page == page };
+            b.Click += (s, e) => Go(page);
             System.Windows.Automation.AutomationProperties.SetName(b, label);
             return b;
+        }
+        // v1.1: the slim status bar (was the sidebar's foot): when the facts were read, background work, the version
+        UIElement StatusBar()
+        {
+            var dp = new DockPanel { Margin = new Thickness(20, 0, 20, 0) };
+            var v = Muted("v" + Program.Version); v.FontSize = 11; DockPanel.SetDock(v, Dock.Right); dp.Children.Add(v);
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (C.Progress != null)
+            {
+                var ic = Ic("spinner", 12, Accent.Brush); ic.Margin = new Thickness(0, 0, 8, 0); left.Children.Add(ic);
+                left.Children.Add(T(C.Progress, 11, "Text", FontWeights.Normal));
+            }
+            else
+            {
+                var r = Muted(C.Loading ? "Reading..." : C.LastRead.HasValue ? "Read " + C.LastRead.Value.ToString("HH:mm", CultureInfo.InvariantCulture) + " · F5 refreshes" : "");
+                r.FontSize = 11; left.Children.Add(r);
+            }
+            dp.Children.Add(left);
+            return new Border { Background = Ui.Res("Panel"), Height = 28, Child = dp };
         }
 
         // ================================================================ Crashes
         UIElement CrashesPage()
         {
             var sp = PageStack(); var f = C.St.F;
-            sp.Children.Add(Header("Crashes", "Blue screens and unexpected shutdowns in the last " + C.S.DaysBack + " days, from Windows' event log.", Ui.Btn("Refresh", "Read the event log again (F5)", C.Refresh)));
+            sp.Children.Add(Header("Crashes", "Blue screens and unexpected shutdowns in the last " + C.S.DaysBack + " days, from Windows' event log.", Ui.Ghost("Refresh", "Read the event log again (F5)", C.Refresh)));
             var last = f.LastCrash;
             sp.Children.Add(Tiles(
                 Tile(f.BlueScreens.ToString(), "Blue screens", f.BlueScreens == 0 ? "none found" : string.Join(", ", f.Incidents.Where(i => i.BlueScreen).Select(i => Bugchecks.Hex(i.Code)).Distinct()), "bug", Pal.B("#E05A64")),
                 Tile(f.HardShutdowns.ToString(), "Hard shutdowns", "no dump: power loss or hard freeze", "power-off", Pal.B("#FFB060")),
-                Tile(last.HasValue ? Fmt.Ago(last) : "-", "Last crash", last.HasValue ? Fmt.When(last) : "nothing in the log", "clock", Accent.Brush)));
+                Tile(last.HasValue ? Fmt.Ago(last) : "-", "Last crash", last.HasValue ? Fmt.When(last) : "nothing in the log", "clock", Ui.Res("Muted"))));
             if (C.Loading && f.Incidents.Count == 0) { sp.Children.Add(Wrap("Reading the event log...", "Muted")); return Scroller(sp); }
             if (f.Incidents.Count == 0)
             {
@@ -260,7 +271,7 @@ namespace HallowDoctor
             var meta = Fmt.When(i.Time) + " (" + Fmt.Ago(i.Time) + ")" + (i.BlueScreen ? (i.DumpFile != null ? " \u00B7 dump " + i.DumpFile + (dump != null ? " \u00B7 analysed" : C.St.DumpFiles.Any(n => n.Equals(i.DumpFile, StringComparison.OrdinalIgnoreCase)) ? " \u00B7 copied" : "") : " \u00B7 no dump saved") : (i.LastRunning.HasValue ? " \u00B7 last sign of life " + Fmt.Time(i.LastRunning) : ""));
             var mt = WrapMuted(meta); mt.Margin = new Thickness(0, 4, 12, 0); mid.Children.Add(mt);
             g.Children.Add(mid);
-            if (dump != null) { var b = Ui.Btn("Details", "Open this dump's analysis", () => { SelectedDump = dump.DumpFile; Go("dumps"); }); b.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(b, 2); g.Children.Add(b); }
+            if (dump != null) { var b = Ui.Ghost("Details", "Open this dump's analysis", () => { SelectedDump = dump.DumpFile; Go("dumps"); }); b.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(b, 2); g.Children.Add(b); }
             return g;
         }
         DumpAnalysis MatchDump(Incident i)
@@ -276,7 +287,7 @@ namespace HallowDoctor
             var sp = PageStack(); var st = C.St;
             Button copy = Ui.Btn(st.DumpFiles.Count == 0 ? "Copy crash dumps" : "Copy again", "Asks for admin once: copies C:\\Windows\\Minidump\\*.dmp to Hallow Doctor's own folder. Nothing else is changed.", C.CopyDumps); copy.IsEnabled = !C.Busy;
             Button an = null;
-            if (C.Analysing) an = Ui.Btn("Stop", "Stop the analysis after the current dump", C.StopAnalysis);
+            if (C.Analysing) an = Ui.Ghost("Stop", "Stop the analysis after the current dump", C.StopAnalysis);
             else if (st.CdbPath != null && st.Unanalysed > 0) { an = AccentBtn("Analyse dumps", "Runs cdb on each new dump (read only, low priority)", C.AnalyseAll); an.IsEnabled = !C.Busy; }
             sp.Children.Add(Header("Crash dumps", "Windows' small memory dumps, copied to Hallow Doctor's folder and analysed with Microsoft's cdb (read only).", copy, an));
 
@@ -292,8 +303,8 @@ namespace HallowDoctor
                 tool.Children.Add(Note("triangle-exclamation", "#FFB060", "cdb.exe isn't installed, so dumps can be copied but not analysed yet. Hallow Doctor doesn't download it for you."));
                 var t = CodeBox(NextSteps.CdbHelp); tool.Children.Add(t);
                 var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-                row.Children.Add(Ui.Btn("Copy the winget command", "Copies the command to the clipboard - paste it in a terminal yourself", () => { try { Clipboard.SetText("winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\""); C.Say("Copied. Paste it in a terminal (Windows asks for admin), then press Refresh here."); } catch { } }));
-                var rf = Ui.Btn("Refresh", "Look for cdb.exe again", C.Refresh); rf.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(rf);
+                row.Children.Add(Ui.Ghost("Copy the winget command", "Copies the command to the clipboard - paste it in a terminal yourself", () => { try { Clipboard.SetText("winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\""); C.Say("Copied. Paste it in a terminal (Windows asks for admin), then press Refresh here."); } catch { } }));
+                var rf = Ui.Ghost("Refresh", "Look for cdb.exe again", C.Refresh); rf.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(rf);
                 tool.Children.Add(row);
             }
             sp.Children.Add(Ui.Card(tool));
@@ -350,7 +361,7 @@ namespace HallowDoctor
             g.Children.Add(mid);
             if (d != null && d.Ok)
             {
-                var b = Ui.Btn(sel ? "Hide" : "Details", null, () => { SelectedDump = sel ? null : d.DumpFile; Rebuild(); }); b.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(b, 2); g.Children.Add(b);
+                var b = Ui.Ghost(sel ? "Hide" : "Details", null, () => { SelectedDump = sel ? null : d.DumpFile; Rebuild(); }); b.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(b, 2); g.Children.Add(b);
             }
             return g;
         }
@@ -387,7 +398,7 @@ namespace HallowDoctor
                 sp.Children.Add(Ui.Small("Drivers that were loaded earlier in this Windows session and unloaded before the crash - anti-cheat drivers come and go with games."));
             }
             var row = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var again = Ui.Btn("Analyse again", "Run cdb on this dump again (e.g. after turning symbols on)", () => { var f = Cdb.CacheFile(d.DumpFile); try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
+            var again = Ui.Ghost("Analyse again", "Run cdb on this dump again (e.g. after turning symbols on)", () => { var f = Cdb.CacheFile(d.DumpFile); try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
             again.IsEnabled = !C.Busy && C.St.CdbPath != null; row.Children.Add(again);
             sp.Children.Add(row);
             return Ui.Card(sp);
@@ -439,7 +450,7 @@ namespace HallowDoctor
             bool first = true; var told = new HashSet<string>();
             foreach (var x in show) { if (!first) sp.Children.Add(Line()); first = false; sp.Children.Add(SuspectRow(x, told.Add(x.Info.Vendor))); }
             if (list.Count == 0) sp.Children.Add(WrapMuted("None."));
-            if (toggle != null && list.Count > max) { var b = Ui.Btn(expanded ? "Show fewer" : "Show all", null, toggle); b.Content = expanded ? "Show fewer" : "Show all " + list.Count; b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(b); }
+            if (toggle != null && list.Count > max) { var b = Ui.Ghost(expanded ? "Show fewer" : "Show all", null, toggle); b.Content = expanded ? "Show fewer" : "Show all " + list.Count; b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(b); }
             return Ui.Card(sp);
         }
         UIElement SuspectRow(Suspect x, bool about)
@@ -471,7 +482,7 @@ namespace HallowDoctor
         UIElement HealthPage()
         {
             var sp = PageStack(); var h = C.St.H; var f = C.St.F;
-            sp.Children.Add(Header("Health", "Read-only checks of the parts behind most crashes. Nothing is changed.", Ui.Btn("Refresh", "Read everything again (F5)", C.Refresh)));
+            sp.Children.Add(Header("Health", "Read-only checks of the parts behind most crashes. Nothing is changed.", Ui.Ghost("Refresh", "Read everything again (F5)", C.Refresh)));
             if (h == null) { sp.Children.Add(Wrap(C.Loading ? "Reading..." : "Not read yet.", "Muted")); return Scroller(sp); }
 
             // memory
@@ -559,7 +570,7 @@ namespace HallowDoctor
         static UIElement CardTitle(string icon, string text)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            var i = Ic(icon, 15, Accent.Brush); i.Margin = new Thickness(0, 0, 9, 0); sp.Children.Add(i);
+            var i = Ic(icon, 15, Ui.Res("Muted")); i.Margin = new Thickness(0, 0, 9, 0); sp.Children.Add(i);
             sp.Children.Add(T(text, 14, "Text", FontWeights.SemiBold));
             return sp;
         }
@@ -580,7 +591,7 @@ namespace HallowDoctor
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var ic = s.Done ? Ic("circle-check", 17, Pal.B("#6ED28C")) : Ic(s.Icon ?? "square-check", 16, Accent.Brush);
+            var ic = s.Done ? Ic("circle-check", 17, Pal.B("#6ED28C")) : Ic(s.Icon ?? "square-check", 16, Ui.Res("Muted"));
             ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(0, 2, 0, 0); g.Children.Add(ic);
             var mid = new StackPanel(); Grid.SetColumn(mid, 1);
             var t = new TextBlock { Text = s.Title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res(s.Done ? "Muted" : "Text"), TextWrapping = TextWrapping.Wrap };
@@ -592,12 +603,13 @@ namespace HallowDoctor
             {
                 var label = s.Action == "verifier-text" || s.Action == "get-cdb" ? (OpenSteps.Contains(s.Id) ? "Hide the steps" : s.ActionLabel) : s.ActionLabel;
                 Action act = () => DoStep(s);
-                var btn = s.Done || s.Action == "verifier-text" || s.Action == "get-cdb" ? Ui.Btn(label, null, act) : AccentBtn(label, null, act);
+                var btn = s != MainStep() ? Ui.Ghost(label, null, act) : AccentBtn(label, null, act);   // v1.1: one accent button - the first step to do
                 btn.VerticalAlignment = VerticalAlignment.Top; btn.IsEnabled = !C.Busy || s.Action == "verifier-text" || s.Action == "get-cdb";
                 Grid.SetColumn(btn, 2); g.Children.Add(btn);
             }
             return g;
         }
+        Step MainStep() { return C.Steps.FirstOrDefault(x => !x.Done && x.Action != null && x.Action != "verifier-text" && x.Action != "get-cdb"); }
         void DoStep(Step s)
         {
             switch (s.Action)
@@ -616,7 +628,7 @@ namespace HallowDoctor
             var text = C.ReportText();
             var dp = new DockPanel { Margin = new Thickness(28, 22, 28, 24) };
             var save = AccentBtn("Save report...", "Save as a Markdown / text file", () => SaveReport(text));
-            var copy = Ui.Btn("Copy to clipboard", "Paste it where you ask for help", () => { try { Clipboard.SetText(text); C.Say("Report copied to the clipboard."); } catch { } });
+            var copy = Ui.Ghost("Copy to clipboard", "Paste it where you ask for help", () => { try { Clipboard.SetText(text); C.Say("Report copied to the clipboard."); } catch { } });
             var h = Header("Report", "Plain text (Markdown) to save or paste when you ask for help. User folders, your user name and the PC's name are removed.", copy, save);
             DockPanel.SetDock(h, Dock.Top); dp.Children.Add(h);
             var box = new TextBox { Style = Ui.St("Code"), Text = text, TextWrapping = TextWrapping.Wrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AcceptsReturn = true };
@@ -659,7 +671,7 @@ namespace HallowDoctor
             an.Children.Add(Ui.Small("Symbols come from Microsoft's symbol server (msdl.microsoft.com) and make function names readable. Off = nothing is downloaded; module names - what the pattern finder uses - still work."));
             an.Children.Add(Ui.Small("cdb.exe: " + (C.St.CdbPath != null ? "found" + (C.SnapMode ? "" : " (" + C.St.CdbPath + ")") : "not installed - see the Dumps page") + ". Dumps, analysis and symbols live in " + (C.SnapMode || Paths.TestMode ? "%LOCALAPPDATA%\\HallowDoctor" : Paths.LocalDir) + "."));
             var fr = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            fr.Children.Add(Ui.Btn("Open the dumps folder", null, () => C.OpenFolder(Paths.Dumps)));
+            fr.Children.Add(Ui.Ghost("Open the dumps folder", null, () => C.OpenFolder(Paths.Dumps)));
             an.Children.Add(fr);
             sp.Children.Add(Ui.Card(an));
 
@@ -667,9 +679,9 @@ namespace HallowDoctor
             about.Children.Add(Ui.Label("ABOUT"));
             about.Children.Add(Wrap("Hallow Doctor " + Program.Version + " - a crash and PC-health checkup in plain words. It reads; it never changes drivers, services, the registry or BIOS settings. The only admin action is copying crash dumps, when you click. Other Hallow apps only see counts.", "Text"));
             var ub = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var upd = C.HasUpdate ? Ui.Btn("Update now", null, () => C.InstallUpdate(this)) : Ui.Btn("Check for updates", null, () => C.CheckForUpdate(true));
+            var upd = C.HasUpdate ? Ui.Btn("Update now", null, () => C.InstallUpdate(this)) : Ui.Ghost("Check for updates", null, () => C.CheckForUpdate(true));
             upd.Margin = new Thickness(0, 0, 8, 0); ub.Children.Add(upd);
-            ub.Children.Add(Ui.Btn("Crash reports", Crash.Files().Count + " saved on this PC", () => C.OpenFolder(Crash.Dir)));
+            ub.Children.Add(Ui.Ghost("Crash reports", Crash.Files().Count + " saved on this PC", () => C.OpenFolder(Crash.Dir)));
             about.Children.Add(ub);
             if (C.UpdateText != null) { var u = Ui.Small(C.UpdateText); u.Margin = new Thickness(0, 8, 0, 0); about.Children.Add(u); }
             about.Children.Add(Ui.Small("Icons: Font Awesome Free (CC BY 4.0). Dump analysis: Microsoft's cdb.exe, if you have it installed."));

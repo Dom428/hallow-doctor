@@ -375,7 +375,7 @@ namespace HallowDoctor.Tests
             Family.Stopping = false; Family.Serve("Doctor", c.Command);
             Func<string, string> send = line => { string reply = null; var t = new Thread(() => reply = Family.Send("Doctor", line, 15000)); t.Start(); Pump(() => !t.IsAlive, 20000); return reply; };
             Ok(Family.PipeName("Doctor").StartsWith("HallowFamily.Doctor." + Environment.UserName) && Family.PipeName("Doctor").Contains(".test"), "pipe name: HallowFamily.Doctor.<user> (+ a test suffix in test mode)");
-            var ping = send("ping"); Ok(ping != null && ping.StartsWith("ok ") && ping.Contains("\"app\":\"Doctor\"") && ping.Contains("\"version\":\"1.0\""), "ping");
+            var ping = send("ping"); Ok(ping != null && ping.StartsWith("ok ") && ping.Contains("\"app\":\"Doctor\"") && ping.Contains("\"version\":\"" + Program.Version + "\""), "ping");
             var st = send("status");
             Ok(st != null && st.StartsWith("ok ") && st.Contains("\"blueScreens\":4") && st.Contains("\"unexpectedShutdowns\":1") && st.Contains("\"dumpsAnalysed\":4") && st.Contains("\"verdict\":\"windows-own\"") && st.Contains("\"memTest\":\"pass\""), "status: counts and states");
             var menu = send("menu");

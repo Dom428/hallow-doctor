@@ -7,6 +7,12 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows.
 
+## What's new in 1.1
+
+- A cleaner, calmer look matching Hallow Hub: text tabs along the top instead of the sidebar (Settings behind the gear), borderless
+  cards, muted section labels, quiet ghost buttons with one accent action per page, and a slim status bar. Same features, settings,
+  pipe commands and status.json.
+
 ## Features
 
 - **Crashes** - a timeline of blue screens (event 1001: code + 4 parameters + dump file; event 41's code as a fallback) and

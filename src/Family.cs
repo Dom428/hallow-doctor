@@ -1,7 +1,7 @@
 // Hallow Doctor - the Hallow family link (v1): a named pipe other Hallow apps talk to ("HallowFamily.Doctor.<user>"),
 // "HallowDoctor.exe --cmd <line>" for scripts, and status.json for apps that only read. Only this Windows user can open the pipe,
 // never over the network. Nothing private goes OUT over it: counts and states only - never a driver, app or file name, path or code.
-//   ping                                  -> ok {"app":"Doctor","version":"1.0","look":"dark"}
+//   ping                                  -> ok {"app":"Doctor","version":"1.1","look":"dark"}
 //   status                                -> ok <the same JSON as status.json>
 //   open [crashes|dumps|patterns|health|steps|report|settings]  -> ok (brings the window up on that page; no argument = Crashes)
 //   menu / invoke <id>                    -> Hallow Hub's menu (same format as the other windowed apps)
