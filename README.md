@@ -7,6 +7,10 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## New in 1.2.2: full version numbers
+
+Update prompts show the full version number (e.g. v1.4.1).
+
 ## New in 1.2.1: cleaner wording
 
 Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.

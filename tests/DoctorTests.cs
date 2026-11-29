@@ -61,6 +61,7 @@ namespace HallowDoctor.Tests
             Family.Stopping = true;
             Cleanup();
             Console.WriteLine();
+            Ok(Updater.Ver(new Version(1, 4)) == "1.4" && Updater.Ver(new Version(1, 4, 1)) == "1.4.1" && Updater.Ver(new Version(1, 4, 0)) == "1.4", "1.2.2: update prompts show the full version number (1.4 -> 1.4, 1.4.1 -> 1.4.1, 1.4.0 -> 1.4)");
             Console.WriteLine(pass + " passed, " + fail + " failed" + (skipped > 0 ? ", " + skipped + " skipped" : ""));
             return fail == 0 ? 0 : 1;
         }

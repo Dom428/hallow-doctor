@@ -1,4 +1,7 @@
-HALLOW DOCTOR 1.2.1 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.2.2 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.2.2
+- Update prompts show the full version number (e.g. v1.4.1).
 
 WHAT'S NEW IN 1.2.1 - CLEANER WORDING
 - Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About
