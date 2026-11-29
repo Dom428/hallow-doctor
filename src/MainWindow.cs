@@ -37,7 +37,7 @@ namespace HallowDoctor
         }
         public bool KnownPage(string p) { return Controller.Pages.Contains(p); }
         public void Bring() { if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal; Show(); Activate(); }
-        public void Go(string page) { Page = page; Rebuild(); }
+        public void Go(string page) { Page = page == "new" ? "crashes" : page; Rebuild(); }   // v1.2: "new" = Crashes, with the new-crash card on top
         void Refresh() { if (scroll != null) keepScroll = scroll.VerticalOffset; Rebuild(); }
 
         public void Rebuild()
@@ -205,24 +205,31 @@ namespace HallowDoctor
         {
             var sp = PageStack(); var f = C.St.F;
             sp.Children.Add(Header("Crashes", "Blue screens and unexpected shutdowns in the last " + C.S.DaysBack + " days, from Windows' event log.", Ui.Ghost("Refresh", "Read the event log again (F5)", C.Refresh)));
-            var last = f.LastCrash;
+            var last = f.LastCrash; var now = C.SnapMode ? Fmt.Now : DateTime.Now; var free = Streak.Current(f, now);
+            if (C.Fresh != null) sp.Children.Add(FreshCard());   // v1.2: the crash the watcher noticed, compared with the earlier ones
+            // v1.2: the third tile is the crash-free streak (the last crash's time moved to its second line)
             sp.Children.Add(Tiles(
                 Tile(f.BlueScreens.ToString(), "Blue screens", f.BlueScreens == 0 ? "none found" : string.Join(", ", f.Incidents.Where(i => i.BlueScreen).Select(i => Bugchecks.Hex(i.Code)).Distinct()), "bug", Pal.B("#E05A64")),
                 Tile(f.HardShutdowns.ToString(), "Hard shutdowns", "no dump: power loss or hard freeze", "power-off", Pal.B("#FFB060")),
-                Tile(last.HasValue ? Fmt.Ago(last) : "-", "Last crash", last.HasValue ? Fmt.When(last) : "nothing in the log", "clock", Ui.Res("Muted"))));
+                Tile(free.HasValue ? Streak.DaysText(free.Value) : C.S.DaysBack + "+ days", "Crash-free", last.HasValue ? "last crash " + Fmt.When(last) + " · longest gap " + Streak.DaysText(Streak.Longest(f, now)) : "nothing in the log", "clock", Ui.Res("Muted"))));
             if (C.Loading && f.Incidents.Count == 0) { sp.Children.Add(Wrap("Reading the event log...", "Muted")); return Scroller(sp); }
+            var marks = C.S.Marks.OrderBy(m => m.When).ToList();
             if (f.Incidents.Count == 0)
             {
                 var ok = new StackPanel(); ok.Children.Add(Ui.Heading("No crashes found")); ok.Children.Add(WrapMuted("Windows' event log has no blue screens or unexpected shutdowns in the last " + C.S.DaysBack + " days" + (f.Oldest.HasValue ? " (it goes back to " + Fmt.Date(f.Oldest) + ")" : "") + "."));
+                foreach (var m in marks.AsEnumerable().Reverse()) { ok.Children.Add(Line()); ok.Children.Add(ChangeRow(m, now)); }
                 sp.Children.Add(Ui.Card(ok));
             }
             else
             {
+                // v1.2: the changes you marked sit on the timeline between the crashes
                 var list = new StackPanel(); list.Children.Add(Ui.Label("TIMELINE - NEWEST FIRST"));
+                var rows = f.Incidents.Select(i => Tuple.Create(i.Time, (object)i)).Concat(marks.Select(m => Tuple.Create(m.When, (object)m))).OrderByDescending(x => x.Item1).ToList();
                 bool firstRow = true;
-                foreach (var i in f.Incidents.OrderByDescending(x => x.Time)) { if (!firstRow) list.Children.Add(Line()); firstRow = false; list.Children.Add(IncidentRow(i)); }
+                foreach (var r in rows) { if (!firstRow) list.Children.Add(Line()); firstRow = false; list.Children.Add(r.Item2 is Incident ? IncidentRow((Incident)r.Item2) : ChangeRow((ChangeMark)r.Item2, now)); }
                 sp.Children.Add(Ui.Card(list));
             }
+            sp.Children.Add(MarkCard());
             if (C.S.ShowAppCrashes)
             {
                 var ac = new StackPanel(); ac.Children.Add(Ui.Label("APP CRASHES"));
@@ -237,7 +244,7 @@ namespace HallowDoctor
                 ac.Children.Add(Ui.Small("App crashes close one program; they don't restart Windows. Shown because \"Show app crashes\" is on in Settings."));
                 sp.Children.Add(Ui.Card(ac));
             }
-            if (f.Incidents.Any(i => i.BlueScreen) && C.St.DumpFiles.Count == 0)
+            if (f.Incidents.Any(i => i.BlueScreen) && C.St.DumpFiles.Count == 0 && C.Fresh == null)   // the new-crash card has the same button
             {
                 var hint = new StackPanel();
                 hint.Children.Add(Ui.Heading("Next: look inside the crash dumps"));
@@ -274,11 +281,97 @@ namespace HallowDoctor
             if (dump != null) { var b = Ui.Ghost("Details", "Open this dump's analysis", () => { SelectedDump = dump.DumpFile; Go("dumps"); }); b.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(b, 2); g.Children.Add(b); }
             return g;
         }
-        DumpAnalysis MatchDump(Incident i)
+        DumpAnalysis MatchDump(Incident i) { return CrashCompare.MatchDump(i, C.St.Dumps); }
+
+        // ---- v1.2: the new crash (from the watcher), change marks
+        UIElement FreshCard()
         {
-            if (!i.BlueScreen) return null;
-            var d = C.St.Dumps.FirstOrDefault(x => x.Ok && i.DumpFile != null && x.DumpFile.Equals(i.DumpFile, StringComparison.OrdinalIgnoreCase));
-            return d ?? C.St.Dumps.FirstOrDefault(x => x.Ok && x.CrashTime.HasValue && x.Code == i.Code && Math.Abs((i.Time - x.CrashTime.Value).TotalMinutes) < 60);
+            var nc = C.Fresh; var now = C.SnapMode ? Fmt.Now : DateTime.Now;
+            var inc = C.FreshIncident(); var cmp = C.FreshComparison();
+            var sp = new StackPanel();
+            var head = new DockPanel();
+            var hl = new StackPanel();
+            hl.Children.Add(Ui.Label("NEW CRASH"));
+            hl.Children.Add(new TextBlock { Text = "Your PC crashed " + CrashWatch.WhenWords(nc.Time, now), FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -2, 0, 0) });
+            var bs = inc != null ? inc.BlueScreen : nc.BlueScreen; var code = inc != null ? inc.Code : nc.Code;
+            var sub = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            if (bs) { var cc = CodeChip(Bugchecks.Hex(code)); cc.Margin = new Thickness(0, 0, 8, 0); sub.Children.Add(cc); var nm = T(Bugchecks.Get(code).Name, 12, "Muted", FontWeights.Normal); nm.FontFamily = new FontFamily("Cascadia Mono, Consolas"); sub.Children.Add(nm); }
+            else sub.Children.Add(T("No blue screen - power loss or a hard freeze", 12, "Muted", FontWeights.Normal));
+            if (nc.Count > 1) sub.Children.Add(T("  \u00B7  " + (nc.Count - 1) + " more since", 12, "Muted", FontWeights.Normal));
+            hl.Children.Add(sub);
+            head.Children.Add(hl);
+            sp.Children.Add(head);
+
+            if (cmp != null && cmp.Lines.Count > 0)
+            {
+                var l = Ui.Label("COMPARED WITH THE EARLIER CRASHES"); l.Margin = new Thickness(0, 14, 0, 4); sp.Children.Add(l);
+                CompareLines(sp, cmp.Lines);
+            }
+            else if (inc == null) { var w = WrapMuted("Reading the event log for its details..."); w.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(w); }
+
+            // the one accent action: copy (one admin prompt) and analyse - or only analyse when it's already copied
+            var row = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            bool analysed = cmp != null && cmp.Analysed;
+            var dumpFile = inc != null ? inc.DumpFile : null;
+            bool copied = dumpFile != null && C.St.DumpFiles.Any(n => n.Equals(dumpFile, StringComparison.OrdinalIgnoreCase));
+            if (bs && !analysed && !(inc != null && inc.Has1001 && dumpFile == null))
+            {
+                var label = copied ? "Analyse the new dump" : C.St.CdbPath != null ? "Copy and analyse the new dump" : "Copy the new dump";
+                var tip = copied ? "Runs cdb on it (read only, in the background)" : "Asks for admin once - copies C:\\Windows\\Minidump\\*.dmp to Hallow Doctor's own folder" + (C.St.CdbPath != null ? ", then analyses the new one" : "");
+                var b = AccentBtn(label, tip, C.CopyAndAnalyseFresh); b.IsEnabled = !C.Busy && (!copied || C.St.CdbPath != null); b.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(b);
+            }
+            if (analysed && cmp.Dump != null) { var d = Ui.Ghost("Details", "Open the new dump's analysis", () => { SelectedDump = cmp.Dump.DumpFile; Go("dumps"); }); d.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(d); }
+            if (analysed) { var p = Ui.Ghost("Patterns", "What all the crashes have in common", () => Go("patterns")); p.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(p); }
+            var done = Ui.Ghost(analysed || !bs ? "Done" : "Not now", "Hide this card (the crash stays on the timeline)", C.DismissFresh); done.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(done);
+            sp.Children.Add(row);
+            if (bs && !copied && C.St.CdbPath == null) sp.Children.Add(Ui.Small("cdb.exe isn't installed, so the dump can be copied but not analysed yet - see the Dumps page."));
+            return Ui.Card(sp);
+        }
+        // the comparison's lines: what repeats or is new in amber, the rest muted
+        void CompareLines(Panel sp, List<string> lines)
+        {
+            foreach (var line in lines)
+            {
+                bool again = line.Contains(" again"), drv = line.StartsWith("Installed or updated") || line.StartsWith("Loaded for the first"), mark = line.StartsWith("It came after"), wait = line.StartsWith("Its dump isn't") || line.StartsWith("Windows didn't save");
+                sp.Children.Add(Note(again ? "arrows-rotate" : drv ? "puzzle-piece" : mark ? "wrench" : wait ? "circle-info" : "check", again || drv || mark ? "#FFB060" : "#8F88A0", line));
+            }
+        }
+        UIElement ChangeRow(ChangeMark m, DateTime now)
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var ic = Ic("wrench", 15, Ui.Res("Muted")); ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(2, 3, 0, 0); g.Children.Add(ic);
+            var mid = new StackPanel(); Grid.SetColumn(mid, 1);
+            var top = new WrapPanel();
+            top.Children.Add(T("You changed: ", 13.5, "Muted", FontWeights.Normal));
+            var tt = new TextBlock { Text = m.Text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), TextWrapping = TextWrapping.Wrap }; top.Children.Add(tt);
+            mid.Children.Add(top);
+            var meta = WrapMuted(Fmt.When(m.When) + " \u00B7 " + Streak.Since(m, C.St.F, now)); meta.Margin = new Thickness(0, 3, 12, 0); mid.Children.Add(meta);
+            g.Children.Add(mid);
+            var rm = Ui.IconBtn("Remove", "Remove this mark (asks first)", () => C.RemoveChange(m, this)); rm.Foreground = Ui.Res("Muted"); rm.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(rm, 2); g.Children.Add(rm);
+            return g;
+        }
+        UIElement MarkCard()
+        {
+            var sp = new StackPanel(); sp.Children.Add(Ui.Label("BEFORE / AFTER"));
+            var s = WrapMuted("Changed something to stop the crashes? Mark it here - it goes on the timeline, and Hallow Doctor counts the crash-free days since."); s.Margin = new Thickness(0, -4, 0, 10); sp.Children.Add(s);
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 460 });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var hold = new Grid();
+            var box = new TextBox { Style = Ui.St("Field"), MaxLength = 80 };
+            System.Windows.Automation.AutomationProperties.SetName(box, "What you changed");
+            var hint = new TextBlock { Text = "e.g. EXPO off, removed the emulator", Foreground = Ui.Res("Muted"), FontSize = 12.5, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+            box.TextChanged += (o, e) => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            hold.Children.Add(box); hold.Children.Add(hint);
+            g.Children.Add(hold);
+            Action add = () => { var err = C.AddChange(box.Text); if (err != null) C.Say(err); };
+            box.KeyDown += (o, e) => { if (e.Key == Key.Enter) { e.Handled = true; add(); } };
+            var b = Ui.Ghost("Mark change", "Adds it to the timeline with today's date", add); b.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(b, 1); g.Children.Add(b);
+            sp.Children.Add(g);
+            return Ui.Card(sp);
         }
 
         // ================================================================ Dumps
@@ -432,6 +525,14 @@ namespace HallowDoctor
                 vs.Children.Add(hold);
                 var body = Wrap(v.Body, "Text"); body.Margin = new Thickness(0, 8, 0, 0); vs.Children.Add(body);
                 sp.Children.Add(Ui.Card(vs));
+            }
+            // v1.2: the newest crash next to the earlier ones (with the changes you marked)
+            if (p.Latest != null && !p.Latest.First)
+            {
+                var cmp = CrashCompare.For(p.Latest.Crash, C.St.F, C.St.Dumps, C.Src.Facts, C.St.Changes);
+                var ls = new StackPanel(); ls.Children.Add(Ui.Label("THE NEWEST CRASH, COMPARED (" + Fmt.When(cmp.Crash.Time).ToUpperInvariant() + ")"));
+                CompareLines(ls, cmp.Lines);
+                sp.Children.Add(Ui.Card(ls));
             }
             if (p.Dumps == 0) return Scroller(sp);
             if (p.Stack.Count > 0) sp.Children.Add(SuspectCard("ON THE CRASHING STACK", "Third-party code that was running when Windows crashed, or was named as the faulting module.", p.Stack, false, 0));
@@ -674,6 +775,13 @@ namespace HallowDoctor
             fr.Children.Add(Ui.Ghost("Open the dumps folder", null, () => C.OpenFolder(Paths.Dumps)));
             an.Children.Add(fr);
             sp.Children.Add(Ui.Card(an));
+
+            // v1.2: watch mode (off by default)
+            var wt = new StackPanel();
+            wt.Children.Add(Ui.Label("WATCH FOR NEW CRASHES"));
+            wt.Children.Add(Ui.Switch("Watch for new crashes in the background (starts when you sign in)", C.S.WatchCrashes, v => { C.SetWatch(v); Rebuild(); }));
+            wt.Children.Add(Ui.Small("A small helper with no window and no tray icon notices a new blue screen or unexpected shutdown (events 1001 / 41 / 6008) and shows one quiet notification after you sign in again - never during a full-screen game. Clicking it opens Hallow Doctor on that crash. It only reads the event log; off = nothing runs in the background."));
+            sp.Children.Add(Ui.Card(wt));
 
             var about = new StackPanel();
             about.Children.Add(Ui.Label("ABOUT"));

@@ -1,5 +1,6 @@
 // Hallow Doctor - a made-up PC for --snap and test mode: four blue screens and a hard shutdown in March 2026 (the emulator
-// hypervisor case), a passed memory test, EXPO off, a healthy NVMe and a SATA SSD whose counters need admin. Every product, driver,
+// hypervisor case), a passed memory test, EXPO off, a healthy NVMe and a SATA SSD whose counters need admin, two "before / after"
+// marks and the last blue screen as the one the watcher noticed (v1.2). Every product, driver,
 // file and number here is invented - nothing is read from this PC.
 using System;
 using System.Collections.Generic;
@@ -122,7 +123,13 @@ namespace HallowDoctor
             s.DumpFiles = Dumps().Select(d => d.DumpFile).ToList();
             s.Dumps = analysed ? Dumps() : new List<DumpAnalysis>();
             s.P = PatternFinder.Find(s.Dumps, s.F, Facts());
+            s.Changes = Changes();
             return s;
         }
+
+        // v1.2: two changes marked on the timeline (EXPO off before the last crash, the emulator removed after it), and the last crash as
+        // the one the watcher noticed
+        public static List<ChangeMark> Changes() { return new List<ChangeMark> { ChangeMark.New("Turned EXPO off", D(19, 10, 0)), ChangeMark.New("Removed the VirtuaBox emulator", D(22, 11, 30)) }; }
+        public static NewCrash Fresh() { return new NewCrash { Time = D(22, 2, 38), EventTime = D(22, 2, 38), BlueScreen = true, Code = 0x7E }; }
     }
 }

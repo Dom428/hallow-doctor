@@ -1,5 +1,6 @@
 // Hallow Doctor - the report you can save or paste when asking for help: Markdown (reads fine as plain text too). It names codes,
-// drivers and modules, never paths or people: user folders, the user name, the PC's name and e-mail addresses are scrubbed at the end.
+// drivers and modules, never paths or people: user folders, the user name, the PC's name, account SIDs and e-mail addresses are
+// scrubbed at the end.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -48,6 +49,7 @@ namespace HallowDoctor
             s = Regex.Replace(s, @"(?i)\b([A-Z]):\\(?:Users|Documents and Settings)\\(?!Public\\|Default\\|All Users\\|<user>)[^\\/:*?""<>|\r\n]+", "$1:\\Users\\<user>");
             s = Regex.Replace(s, @"\\\\[A-Za-z0-9_.$\-]+\\[^\s""<>|]+", "<network path>");
             s = Regex.Replace(s, @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", "<email>");
+            s = Regex.Replace(s, @"\bS-1-(?:5-21|12-1)(?:-\d+){2,}\b", "<sid>", RegexOptions.IgnoreCase);   // v1.2: user / account SIDs (S-1-5-18 and friends are no one's)
             if (c != null && !string.IsNullOrEmpty(c.MachineName) && c.MachineName.Length >= 2) s = Regex.Replace(s, @"(?<![A-Za-z0-9])" + Regex.Escape(c.MachineName) + @"(?![A-Za-z0-9])", "<pc>", RegexOptions.IgnoreCase);
             if (c != null && !string.IsNullOrEmpty(c.UserName) && c.UserName.Length >= 2) s = Regex.Replace(s, @"(?<![A-Za-z0-9])" + Regex.Escape(c.UserName) + @"(?![A-Za-z0-9])", "<user>", RegexOptions.IgnoreCase);
             return s;
@@ -82,6 +84,20 @@ namespace HallowDoctor
                 sb.AppendLine("|---|---|---|---|");
                 foreach (var i in f.Incidents.OrderByDescending(x => x.Time))
                     sb.AppendLine("| " + Fmt.When(i.Time) + " | " + Esc(i.BlueScreen ? "Blue screen - " + i.Info.Name : i.Title) + " | " + (i.BlueScreen ? Bugchecks.Hex(i.Code) : "-") + " | " + (i.DumpFile != null ? Esc(i.DumpFile) : i.BlueScreen ? "not saved" : "no dump: power loss or hard freeze") + " |");
+            }
+            // v1.2: crash-free days, the changes you marked, the newest crash next to the earlier ones
+            var free = Streak.Current(f, Fmt.Now);
+            if (free.HasValue) { sb.AppendLine(); sb.AppendLine("Crash-free for " + Streak.DaysText(free.Value) + " since the last crash (longest gap: " + Streak.DaysText(Streak.Longest(f, Fmt.Now)) + ")."); }
+            var marks = (s.Changes ?? new List<ChangeMark>()).Where(m => m != null).OrderBy(m => m.When).ToList();
+            if (marks.Count > 0)
+            {
+                sb.AppendLine(); sb.AppendLine("### Changes made (before / after)"); sb.AppendLine();
+                foreach (var m in marks) sb.AppendLine("- " + Fmt.Date(m.When) + ": " + Esc(m.Text) + " - " + Streak.Since(m, f, Fmt.Now));
+            }
+            if (p.Latest != null && !p.Latest.First && p.Latest.Lines.Count > 0)
+            {
+                sb.AppendLine(); sb.AppendLine("### The newest crash compared with the earlier ones (" + Fmt.When(p.Latest.Crash.Time) + ")"); sb.AppendLine();
+                foreach (var l in p.Latest.Lines) sb.AppendLine("- " + l);
             }
             sb.AppendLine();
 

@@ -4,6 +4,8 @@
 //   HallowDoctor.exe                          the window (a second start brings the first one up)
 //   HallowDoctor.exe --cmd <line>             a family-pipe command (ping / status / open / menu / invoke / quit)
 //   HallowDoctor.exe --helper <plan> <sha>    the elevated dump-copy helper (started by the app itself, with Windows' admin prompt)
+//   HallowDoctor.exe --watch                  the background crash watcher (v1.2; only while "Watch for new crashes" is on - no window)
+//   HallowDoctor.exe new                      the window, on the crash the watcher noticed
 //   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC
 //   HallowDoctor.exe --probe                  read-only counts from this PC's event log and WMI (developer check; changes nothing)
 using System;
@@ -23,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.1";
+        public const string Version = "1.2";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -49,6 +51,7 @@ namespace HallowDoctor
                 var sa = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Snaps.All(sa, args[si + 1]); return 0;
             }
+            if (args.Contains("--watch")) return WatchHost.Run();
             var startS = DoctorSettings.Load();
             Accent.Hex = Accent.Pick(startS.UseHallowAccent);
             Look.IsLight = Look.Resolve(startS.Look, Accent.FilePath);
@@ -133,8 +136,10 @@ namespace HallowDoctor
         public void Start(string page)
         {
             Family.Serve("Doctor", Command);
-            Win = new MainWindow(this); if (page != null) Win.Page = Win.KnownPage(page) ? page : "crashes";
+            Fresh = WatchState.Load().Pending;
+            Win = new MainWindow(this); if (page != null) Win.Page = Win.KnownPage(page) && page != "new" ? page : "crashes";
             Win.Show();
+            StartLiveWatch();
             var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
             ShowCrashNotice();
             Refresh();
@@ -168,6 +173,7 @@ namespace HallowDoctor
                     if (f != null) St.F = f; if (h != null) St.H = h;
                     St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb;
                     if (err != null) Message = err; else if (f != null && f.Error != null) Message = f.Error;
+                    if (!SnapMode) Fresh = WatchState.Load().Pending;
                     Recompute(false);
                     Fire();
                 }));
@@ -192,7 +198,7 @@ namespace HallowDoctor
         }
         public void Recompute(bool patterns)
         {
-            St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack;
+            St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack; St.Changes = S.Marks.ToList();
             St.UninstallInstalled = !SnapMode && File.Exists(Paths.UninstallExe) || SnapMode;
             if (patterns) St.P = PatternFinder.Find(St.Dumps, St.F, Src.Facts);
             Steps = NextSteps.Build(St);
@@ -275,6 +281,74 @@ namespace HallowDoctor
         public void OpenFolder(string dir) { if (SnapMode || Paths.TestMode) return; try { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); } catch { } }
         public string ReportText() { return Report.Build(St, Steps, SnapMode ? "Windows 11 25H2 (build 26200)" : Crash.WindowsVersion(), SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current()); }
 
+        // ================================================================ v1.2: watch mode, the new crash, before / after marks
+        public NewCrash Fresh;                 // the crash the watcher noticed and you haven't looked at yet
+        IWatchSource live; DispatcherTimer liveSoon;
+        // the incident on the timeline that the watcher's crash belongs to (the restart's events are within minutes)
+        public Incident FreshIncident()
+        {
+            if (Fresh == null) return null;
+            return St.F.Incidents.Where(i => Math.Abs((i.Time - Fresh.EventTime).TotalMinutes) <= 20).OrderBy(i => Math.Abs((i.Time - Fresh.EventTime).Ticks)).FirstOrDefault();
+        }
+        public Comparison FreshComparison() { var i = FreshIncident(); return i == null ? null : CrashCompare.For(i, St.F, St.Dumps, Src.Facts, St.Changes); }
+        public void DismissFresh()
+        {
+            Fresh = null;
+            if (!SnapMode) { var w = WatchState.Load(); w.ClearPending(); w.Save(); }
+            Fire();
+        }
+        // "Copy and analyse the new dump": the usual one-UAC copy (it analyses new dumps by itself when cdb is there), or just the analysis
+        public void CopyAndAnalyseFresh()
+        {
+            var i = FreshIncident();
+            if (i != null && i.DumpFile != null && St.DumpFiles.Any(n => n.Equals(i.DumpFile, StringComparison.OrdinalIgnoreCase))) { Analyse(i.DumpFile); return; }
+            CopyDumps();
+        }
+        // the Settings switch: the Run entry (or its test-mode file), the starting point, and the helper itself right away
+        public void SetWatch(bool on)
+        {
+            S.WatchCrashes = on; S.Save();
+            if (SnapMode) return;
+            AutoStart.Set(on);
+            if (on)
+            {
+                WatchState.Begin(DateTime.Now);
+                if (!Paths.TestMode) { try { Process.Start(new ProcessStartInfo(Program.ExePath, "--watch") { UseShellExecute = false, CreateNoWindow = true }); } catch { } }
+                StartLiveWatch();
+                Say("Watching for new crashes. After a crash you get one quiet notification when you sign in again - never during a full-screen game.");
+            }
+            else { StopLiveWatch(); Say("Stopped watching. Nothing of Hallow Doctor runs in the background now (the helper closes within half a minute)."); }
+        }
+        // while the window is open: a new crash event re-reads the log once the restart's events have settled
+        void StartLiveWatch()
+        {
+            if (!S.WatchCrashes || SnapMode || Paths.TestMode || live != null) return;
+            try
+            {
+                live = new RealWatchSource();
+                live.Start(() => ui.BeginInvoke(new Action(() =>
+                {
+                    if (liveSoon == null) { liveSoon = new DispatcherTimer { Interval = CrashWatch.Settle }; liveSoon.Tick += (s, e) => { liveSoon.Stop(); Refresh(); }; }
+                    liveSoon.Stop(); liveSoon.Start();
+                })));
+            }
+            catch { live = null; }
+        }
+        void StopLiveWatch() { if (live != null) live.Stop(); live = null; if (liveSoon != null) liveSoon.Stop(); }
+
+        public string AddChange(string text)
+        {
+            var m = ChangeMark.New(text, SnapMode ? Fmt.Now : DateTime.Now);
+            if (m == null) return "Type what you changed first, e.g. \"EXPO off\" or \"removed the emulator\".";
+            S.Marks.Add(m); S.Save(); Recompute(false); Fire(); return null;
+        }
+        public void RemoveChange(ChangeMark m, Window owner)
+        {
+            if (m == null) return;
+            if (!SnapMode && MessageBox.Show(owner, "Remove the mark \"" + m.Text + "\" (" + Fmt.Date(m.When) + ")?\n\nOnly this note is removed - nothing on the PC changes.", "Hallow Doctor", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            S.Marks.RemoveAll(x => x.Text == m.Text && x.Date == m.Date); S.Save(); Recompute(false); Fire();
+        }
+
         // ================================================================ look
         public void ApplyLook(bool force)
         {
@@ -295,7 +369,7 @@ namespace HallowDoctor
         // ================================================================ the family pipe (counts only)
         bool OnUi(Action a) { var op = ui.BeginInvoke(a); return op.Wait(TimeSpan.FromSeconds(10)) == DispatcherOperationStatus.Completed; }
         static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
-        public static readonly string[] Pages = { "crashes", "dumps", "patterns", "health", "steps", "report", "settings" };
+        public static readonly string[] Pages = { "crashes", "dumps", "patterns", "health", "steps", "report", "settings", "new" };
         public string Command(string line)
         {
             var l = (line ?? "").Trim(); if (l.Length == 0) return "error no command";
@@ -312,14 +386,16 @@ namespace HallowDoctor
         {
             var p = string.IsNullOrEmpty(page) ? "crashes" : page;
             if (!Pages.Contains(p)) return "unknown page";
+            if (p == "new" && !SnapMode) Fresh = WatchState.Load().Pending ?? Fresh;   // the watcher just wrote it
             if (Win == null) return "no window";
-            Win.Go(p); Win.Bring(); return null;
+            Win.Go(p); Win.Bring(); if (p == "new") Refresh(); return null;
         }
         public List<object> MenuItems()
         {
             Func<string, string, Dictionary<string, object>> it = (id, label) => new Dictionary<string, object> { { "id", id }, { "label", label } };
-            return new List<object> { it("crashes", "Crashes (" + St.F.Incidents.Count + ")"), it("patterns", "Patterns"), it("health", "Health"), it("steps", "Next steps (" + Steps.Count(s => !s.Done) + ")"),
-                new Dictionary<string, object> { { "id", "-" } }, it("refresh", "Refresh"), it("settings", "Settings") };
+            var items = new List<object>(); if (Fresh != null) items.Add(it("new", "New crash - analyse it"));
+            return items.Concat(new List<object> { it("crashes", "Crashes (" + St.F.Incidents.Count + ")"), it("patterns", "Patterns"), it("health", "Health"), it("steps", "Next steps (" + Steps.Count(s => !s.Done) + ")"),
+                new Dictionary<string, object> { { "id", "-" } }, it("refresh", "Refresh"), it("settings", "Settings") }).ToList();
         }
         public string Invoke(string id)
         {
@@ -338,6 +414,7 @@ namespace HallowDoctor
                 { "suspectDrivers", St.P == null ? 0 : St.P.TopSuspects(5).Count }, { "verdict", top == null ? "none" : top.Kind }, { "confidence", top == null ? "none" : top.Confidence.ToLowerInvariant().Replace(' ', '-') },
                 { "wheaErrors", f.Whea.Count }, { "memTest", mt == null ? "none" : mt.Passed == true ? "pass" : mt.Passed == false ? "fail" : "unknown" },
                 { "healthWarnings", h == null ? 0 : h.Warnings }, { "openSteps", Steps.Count(s => !s.Done) },
+                { "watching", S.WatchCrashes }, { "newCrash", Fresh != null }, { "crashFreeDays", Streak.Current(f, DateTime.Now) }, { "changesMarked", S.Marks.Count },
                 { "loading", Loading }, { "busy", Busy }, { "look", Look.IsLight ? "light" : "dark" }, { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
         static string LastBlueScreen(Findings f) { var t = f.Incidents.Where(i => i.BlueScreen).Select(i => (DateTime?)i.Time).Max(); return t.HasValue ? Family.Time(t.Value) : null; }
@@ -351,7 +428,7 @@ namespace HallowDoctor
         public void Quit()
         {
             if (exiting) return; exiting = true;
-            stopAnalyse = true;
+            stopAnalyse = true; StopLiveWatch();
             try { Family.WriteStatus(StatusJson()); } catch { }
             Family.Stopping = true;
             if (Win != null) { Win.ClosingForQuit = true; Win.Close(); }

@@ -14,7 +14,8 @@ Get-Process HallowDoctor -ErrorAction SilentlyContinue | Where-Object { $_.Path 
 Start-Sleep -Milliseconds 600
 foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) { Remove-Item (Join-Path $dir 'Hallow Doctor.lnk') -ErrorAction SilentlyContinue }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HallowDoctor' -Recurse -ErrorAction SilentlyContinue
-Remove-Item (Join-Path $env:APPDATA 'HallowDoctor') -Recurse -Force -ErrorAction SilentlyContinue   # settings, status.json, crash reports
+Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Hallow Doctor watch' -ErrorAction SilentlyContinue   # v1.2: the crash watcher's sign-in entry
+Remove-Item (Join-Path $env:APPDATA 'HallowDoctor') -Recurse -Force -ErrorAction SilentlyContinue   # settings, status.json, crash reports, watch.json
 if ($keep -eq 'No') { Remove-Item (Join-Path $env:LOCALAPPDATA 'HallowDoctor') -Recurse -Force -ErrorAction SilentlyContinue }
 # the folder holds this script, so remove it a moment after we exit
 Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & rmdir /s /q `"$dest`"" -WindowStyle Hidden

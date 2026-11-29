@@ -6,6 +6,7 @@
 // Test mode: HALLOW_DOCTOR_TESTDIR = a folder; everything goes there and only FAKE sources are used (no event log, WMI, disk or
 // Minidump folder of this PC is read; the helper never asks for admin).
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -50,6 +51,9 @@ namespace HallowDoctor
         public int DaysBack = 90;
         public string CdbPath;                 // only if cdb.exe isn't in the usual Windows SDK place
         public string LastUpdateCheck, LastCrashShown;
+        public bool WatchCrashes;              // v1.2: the background crash watcher (starts at sign-in) - off by default
+        public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: "before / after" marks on the timeline
+        [ScriptIgnore] public List<ChangeMark> Marks { get { if (Changes == null) Changes = new List<ChangeMark>(); Changes.RemoveAll(c => c == null || string.IsNullOrWhiteSpace(c.Text)); return Changes; } }
 
         public static bool Frozen;   // --snap: nothing is written
         static string FilePath { get { return Path.Combine(Paths.Dir, "settings.json"); } }

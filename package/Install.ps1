@@ -31,5 +31,7 @@ foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFol
     $s = $w.CreateShortcut((Join-Path $dir 'Hallow Doctor.lnk'))
     $s.TargetPath = $exe; $s.WorkingDirectory = $dest; $s.Description = 'A crash and PC-health checkup in plain words'; $s.Save()
 }
+# v1.2: the background crash watcher (only if you turned it on) was stopped above - start it again
+if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'Hallow Doctor watch') { Start-Process $exe -ArgumentList '--watch' }
 Start-Process $exe
 Write-Host "Hallow Doctor is installed. It's in your Start menu and on your Desktop."

@@ -1,5 +1,6 @@
 // Hallow Doctor - "--snap <folder>": every page drawn to PNGs in dark and light, at 1200 and 880 px wide, from the made-up PC in
-// Demo.cs (no event log, WMI, disk or dump of this PC is read; nothing is saved; no pipe; no cdb run).
+// Demo.cs (no event log, WMI, disk or dump of this PC is read; nothing is saved; no pipe; no cdb run). v1.2 adds the new-crash card
+// (before and after its dump is analysed) and the watcher's notification (360 px, and 300 px for narrow).
 using System;
 using System.IO;
 using System.Linq;
@@ -22,6 +23,8 @@ namespace HallowDoctor
                     double h = wide == 1200 ? 800 : 700; var tag = look + "-" + wide;
                     Shot(dir, "crashes-" + tag, wide, h, w => w.Go("crashes"), true);
                     Shot(dir, "crashes-full-" + tag, wide, 0, w => w.Go("crashes"), true);
+                    Shot(dir, "new-crash-" + tag, wide, h, w => w.Go("new"), true, c => { c.Fresh = Demo.Fresh(); c.St.DumpFiles.Remove(Demo.LastDump); c.St.Dumps.RemoveAll(d => d.DumpFile == Demo.LastDump); c.Recompute(true); });
+                    Shot(dir, "new-crash-analysed-" + tag, wide, 0, w => w.Go("new"), true, c => c.Fresh = Demo.Fresh());
                     Shot(dir, "dumps-detail-" + tag, wide, 0, w => { w.SelectedDump = Demo.LastDump; w.Go("dumps"); }, true);
                     Shot(dir, "dumps-nocdb-" + tag, wide, h, w => w.Go("dumps"), false, c => { c.St.CdbPath = null; c.St.Dumps.Clear(); c.St.P = PatternFinder.Find(c.St.Dumps, c.St.F, c.Src.Facts); c.Recompute(false); });
                     Shot(dir, "patterns-" + tag, wide, h, w => w.Go("patterns"), true);
@@ -31,18 +34,27 @@ namespace HallowDoctor
                     Shot(dir, "report-" + tag, wide, h, w => w.Go("report"), true);
                     Shot(dir, "settings-" + tag, wide, h, w => w.Go("settings"), true);
                 }
+                foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
             }
         }
         static void Shot(string dir, string name, double wide, double h, Action<MainWindow> setup, bool analysed) { Shot(dir, name, wide, h, setup, analysed, null); }
         static void Shot(string dir, string name, double wide, double h, Action<MainWindow> setup, bool analysed, Action<Controller> tweak)
         {
             var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true };
-            var c = new Controller(src, new DoctorSettings { ShowAppCrashes = true }, true);
+            var c = new Controller(src, new DoctorSettings { ShowAppCrashes = true, Changes = Demo.Changes() }, true);
             c.St = Demo.State(analysed); c.LastRead = Demo.Today; c.Recompute(false);
             if (tweak != null) tweak(c);
             var w = new MainWindow(c); c.Win = w; setup(w);
             Snap.Save(w, Path.Combine(dir, name + ".png"), wide, h);
             w.ClosingForQuit = true; w.Close();
+        }
+        // the notification on the page background, with a margin around it
+        static void Toast(string dir, string name, double wide)
+        {
+            var w = new Window(); Ui.Prepare(w);
+            w.Content = new System.Windows.Controls.Border { Padding = new Thickness(16), Child = CrashToast.Body(Demo.Fresh(), Demo.Today, null, null) };
+            Snap.Save(w, Path.Combine(dir, name + ".png"), wide + 32, 0);
+            w.Close();
         }
     }
 }

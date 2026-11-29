@@ -52,6 +52,9 @@ namespace HallowDoctor.Tests
                 Scrubbing();
                 HelperProtocol();
                 PipeAndStatus();
+                Watching();
+                Comparing();
+                BeforeAfterAndSettings();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -393,6 +396,187 @@ namespace HallowDoctor.Tests
             var sj = File.ReadAllText(Path.Combine(Paths.Dir, "status.json"));
             Ok(sj.Contains("\"app\":\"Doctor\"") && !sj.Contains("\\\\") && !sj.Contains("vbxhv") && !sj.Contains(".sys"), "status.json in the data folder: counts only");
             Family.Stopping = true;
+        }
+
+        // ================================================================ v1.2: watch mode (fake events only - the real log is never watched)
+        static string Utc(DateTime local) { return local.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture); }
+        static string Ev41(DateTime t, int code) { return Ev("Microsoft-Windows-Kernel-Power", 41, 1, Utc(t), "<EventData><Data Name='BugcheckCode'>" + code + "</Data><Data Name='BugcheckParameter1'>0x0</Data><Data Name='BugcheckParameter2'>0x0</Data><Data Name='BugcheckParameter3'>0x0</Data><Data Name='BugcheckParameter4'>0x0</Data><Data Name='PowerButtonTimestamp'>0</Data></EventData>"); }
+        static string Ev6008(DateTime t) { return Ev("EventLog", 6008, 2, Utc(t), "<EventData><Data>14:32:00</Data><Data>22/03/2026</Data></EventData>"); }
+        static string Ev1001(DateTime t, string code) { return Ev("Microsoft-Windows-WER-SystemErrorReporting", 1001, 2, Utc(t), "<EventData><Data Name='param1'>" + code + " (0x0000000000000001, 0x0000000000000002, 0x0000000000000003, 0x0000000000000004)</Data><Data Name='param2'>C:\\Windows\\Minidump\\032226-99999-01.dmp</Data><Data Name='param3'>id-1</Data></EventData>"); }
+        static void Watching()
+        {
+            var wf = Path.Combine(Paths.Dir, "watch.json"); if (File.Exists(wf)) File.Delete(wf);
+            Ok(Throws(() => new RealWatchSource()), "the real event-log watcher refuses to exist in test mode");
+            var src = new FakeWatchSource(); int changed = 0; src.Start(() => changed++);
+            var shown = new List<NewCrash>();
+            var start = new DateTime(2026, 3, 21, 20, 0, 0); var now = start;
+            var w = new CrashWatch(src) { Now = () => now, CanShow = () => true, Show = nc => shown.Add(nc), Started = start.AddMinutes(-10) };
+            src.Add(Ev41(start.AddDays(-3), 59));   // an old crash from before watching started
+            Ok(w.Check() == null && w.Waiting == "baseline" && WatchState.Load().Seen == start.Ticks, "first check only sets the starting point (crashes from before aren't announced)");
+            Ok(w.Check() == null && w.Waiting == null && shown.Count == 0, "the old crash is never announced");
+
+            // a blue screen: 41 (code 126 = 0x7E) and 6008 at the next start, 1001 a little later
+            var t0 = new DateTime(2026, 3, 22, 9, 15, 0);
+            changed = 0; src.Add(Ev41(t0, 126)); src.Add(Ev6008(t0.AddSeconds(15))); src.Add(Ev("Service Control Manager", 7045, 4, Utc(t0.AddSeconds(20)), "<EventData><Data Name='ServiceName'>x</Data><Data Name='ImagePath'>x.sys</Data></EventData>"));
+            Ok(changed == 3, "the fake source tells the watcher about each new event");
+            now = t0.AddSeconds(30); w.Started = t0.AddSeconds(-5);
+            Ok(w.Check() == null && w.Waiting == "settling", "waits while the restart's events are still coming in");
+            now = t0.AddMinutes(3); w.Started = now.AddSeconds(-10);
+            Ok(w.Check() == null && w.Waiting == "calm", "gives the sign-in a moment first");
+            w.Started = t0.AddMinutes(-10); w.CanShow = () => false;
+            Ok(w.Check() == null && w.Waiting == "game" && shown.Count == 0, "never during a full-screen game: it waits");
+            w.CanShow = () => { throw new Exception("broken check"); };
+            Ok(w.Check() == null && w.Waiting == "game", "a failing full-screen check counts as 'not now'");
+            w.CanShow = () => true;
+            var nc1 = w.Check();
+            Ok(nc1 != null && shown.Count == 1 && nc1.BlueScreen && nc1.Code == 0x7E && nc1.Count == 1, "then ONE notification: blue screen 0x7E");
+            Ok(nc1.Headline(t0.AddHours(1)).StartsWith("Your PC crashed at ") && nc1.Headline(t0.AddHours(1)).EndsWith(" - analyse it?") && nc1.Sub.Contains("0x7E"), "wording: \"" + nc1.Headline(t0.AddHours(1)) + "\" / " + nc1.Sub);
+            var st = WatchState.Load();
+            Ok(st.Pending != null && st.Pending.Code == 0x7E && st.Seen > t0.Ticks && st.Notified == now.Ticks, "watch.json: the crash waits to be looked at");
+            Ok(w.Check() == null && shown.Count == 1, "nothing new: no second notification");
+            src.Add(Ev1001(t0.AddMinutes(2), "0x0000007e")); now = t0.AddMinutes(6);
+            Ok(w.Check() == null && shown.Count == 1 && WatchState.Load().Pending.Code == 0x7E, "WER's late 1001 of the same restart is folded in - no second notification");
+
+            // a hard shutdown the next day while the first is still waiting
+            var t1 = new DateTime(2026, 3, 23, 18, 0, 0);
+            src.Add(Ev41(t1, 0)); src.Add(Ev6008(t1.AddSeconds(10))); now = t1.AddMinutes(4);
+            var nc2 = w.Check();
+            Ok(nc2 != null && shown.Count == 2 && !nc2.BlueScreen && nc2.Count == 2 && nc2.Sub.Contains("1 more since") && nc2.Sub.Contains("power loss"), "a later crash: a new notice, \"1 more since\", no blue screen: " + (nc2 == null ? "-" : nc2.Sub));
+            var s2 = WatchState.Load(); s2.ClearPending(); s2.Save();
+            Ok(WatchState.Load().Pending == null && WatchState.Load().Seen != 0, "dismissed: nothing waits, the starting point stays");
+            Ok(CrashWatch.WhenWords(new DateTime(2026, 3, 22, 14, 32, 0), new DateTime(2026, 3, 22, 20, 0, 0)) == "at 14:32" && CrashWatch.WhenWords(new DateTime(2026, 3, 21, 14, 32, 0), new DateTime(2026, 3, 22, 9, 0, 0)) == "yesterday at 14:32" && CrashWatch.WhenWords(new DateTime(2026, 3, 2, 14, 32, 0), new DateTime(2026, 3, 22, 9, 0, 0)) == "on 2 Mar at 14:32", "\"at 14:32\" / \"yesterday at 14:32\" / \"on 2 Mar at 14:32\"");
+
+            // full-screen check (Windows' answer and the foreground window are replaced - nothing is read from this desktop)
+            var oldState = GameCheck.State; var oldFull = GameCheck.Fullscreen;
+            try
+            {
+                GameCheck.State = () => 3; GameCheck.Fullscreen = () => false; bool d3d = GameCheck.Quiet();
+                GameCheck.State = () => 4; bool pres = GameCheck.Quiet();
+                GameCheck.State = () => 5; GameCheck.Fullscreen = () => true; bool borderless = GameCheck.Quiet();
+                GameCheck.Fullscreen = () => false; bool desk = GameCheck.Quiet();
+                Ok(!d3d && !pres && !borderless && desk, "quiet check: D3D full screen, presentation mode and a window covering the monitor all mean 'not now'");
+            }
+            finally { GameCheck.State = oldState; GameCheck.Fullscreen = oldFull; }
+
+            // start at sign-in: a file in the test folder instead of the Run key
+            AutoStart.Set(true);
+            Ok(AutoStart.IsOn() && File.Exists(AutoStart.RunFile) && Paths.Inside(AutoStart.RunFile, Dir) && File.ReadAllText(AutoStart.RunFile).EndsWith("--watch"), "start at sign-in: test mode writes a file in the test folder (never the registry)");
+            AutoStart.Set(false);
+            Ok(!AutoStart.IsOn() && !File.Exists(AutoStart.RunFile), "turned off: the entry is gone");
+            Ok(AutoStart.Command(@"X:\Apps\HallowDoctor.exe") == "\"X:\\Apps\\HallowDoctor.exe\" --watch", "the sign-in command runs --watch");
+
+            // the Settings switch through the controller (no process is started in test mode)
+            if (File.Exists(wf)) File.Delete(wf);
+            Fmt.Now = Demo.Today;
+            var c = new Controller(new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), IsFake = true }, new DoctorSettings(), false);
+            c.St = FixtureState(); c.Recompute(false);
+            Ok(!c.S.WatchCrashes && c.StatusJson().Contains("\"watching\":false") && c.StatusJson().Contains("\"newCrash\":false") && c.StatusJson().Contains("\"crashFreeDays\":"), "watch mode is off by default; status.json says so");
+            c.SetWatch(true);
+            Ok(c.S.WatchCrashes && AutoStart.IsOn() && WatchState.Load().Seen > 0 && DoctorSettings.Load().WatchCrashes, "turning it on: setting saved, sign-in entry, starting point set");
+            c.SetWatch(false);
+            Ok(!c.S.WatchCrashes && !AutoStart.IsOn() && !DoctorSettings.Load().WatchCrashes, "turning it off: setting and sign-in entry gone");
+            // the window side: the new crash card's data, "open new", the menu
+            c.Fresh = new NewCrash { Time = c.St.F.LastCrash.Value, EventTime = c.St.F.LastCrash.Value, BlueScreen = true, Code = 0x7E };
+            var fi = c.FreshIncident();
+            Ok(fi != null && fi.Code == 0x7E, "the watcher's crash is matched to its incident on the timeline");
+            Ok(c.MenuItems().Any(o => o is Dictionary<string, object> && (string)((Dictionary<string, object>)o)["id"] == "new") && c.StatusJson().Contains("\"newCrash\":true"), "menu offers the new crash; status.json: newCrash true (no code or name)");
+            Ok(c.Open("new") == "no window" && Controller.Pages.Contains("new"), "\"open new\" is a known page (needs the window - none in this test)");
+            var ws = WatchState.Load(); ws.Set(c.Fresh); ws.Save();
+            c.DismissFresh();
+            Ok(c.Fresh == null && WatchState.Load().Pending == null, "dismissing clears the waiting crash in watch.json");
+            if (File.Exists(wf)) File.Delete(wf);
+        }
+
+        // ================================================================ v1.2: the newest crash compared with the earlier ones
+        static State MatchedFixtureState()
+        {
+            var s = FixtureState();
+            var blue = s.F.Incidents.Where(i => i.BlueScreen).OrderBy(i => i.Time).ToList();
+            var dumps = s.Dumps.OrderBy(d => d.CrashTime).ToList();
+            for (int i = 0; i < Math.Min(blue.Count, dumps.Count); i++) dumps[i].DumpFile = blue[i].DumpFile;   // the fixture dumps get the names the events gave them
+            s.DumpFiles = s.Dumps.Select(d => d.DumpFile).ToList(); s.P = PatternFinder.Find(s.Dumps, s.F, new Facts());
+            return s;
+        }
+        static void Comparing()
+        {
+            Fmt.Now = Demo.Today;
+            var s = MatchedFixtureState(); var L = s.P.Latest;
+            Ok(L != null && !L.First && L.Crash.Code == 0x7E && L.Previous != null && !L.Previous.BlueScreen, "the newest crash (0x7E) is compared; the previous one was the hard shutdown");
+            Ok(L.NewCode && L.Lines.Any(x => x.StartsWith("A new code: 0x7E") && x.Contains("0x3B") && x.Contains("0xBE")), "same bugcheck? no - a new code, with the earlier ones named");
+            Ok(L.Analysed && L.RepeatDrivers.Count == 0 && L.Lines.Any(x => x.Contains("Windows' own code (nt) again")), "same driver on the stack? none - Windows' own code again");
+            Ok(L.NewDrivers.Any(x => x.ImageFile == "psdivert.sys") && L.Lines.Any(x => x.StartsWith("Installed or updated since the previous crash") && x.Contains("psdivert.sys") && x.Contains("PacketShield")), "new driver since? psdivert.sys (updated 19 Mar) is named");
+            Ok(L.Lines.Any(x => x.Contains("No third-party driver that wasn't already loaded")), "nothing loaded for the first time");
+            Ok(s.P.Top.Body.Contains("The newest crash (") && s.P.Top.Body.Contains("a new code (0x7E)") && s.P.Top.Body.Contains("psdivert.sys"), "the top verdict's text is updated with the comparison");
+            var rep = Report.Build(s, NextSteps.Build(s), "Windows 11", ScrubContext.Current());
+            Ok(rep.Contains("### The newest crash compared with the earlier ones") && rep.Contains("Crash-free for "), "report: the comparison and the crash-free streak");
+
+            // not analysed yet
+            var na = MatchedFixtureState(); na.Dumps.RemoveAll(d => d.Code == 0x7E); na.P = PatternFinder.Find(na.Dumps, na.F, new Facts());
+            Ok(!na.P.Latest.Analysed && na.P.Latest.Lines.Any(x => x.StartsWith("Its dump isn't analysed yet")), "new dump not analysed: says to copy and analyse it");
+
+            // the same third-party driver on the stack again
+            var d1 = CdbParse.Parse("BUGCHECK_CODE:  d1\nMODULE_NAME: baddrv\nIMAGE_NAME:  baddrv.sys\nSYMBOL_NAME:  baddrv+1234\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 : baddrv+0x1234\n\nHALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff800`00200000 fffff800`00300000   baddrv baddrv.sys\nHALLOW_LM_END\n", "a.dmp");
+            var d2 = CdbParse.Parse("BUGCHECK_CODE:  d1\nMODULE_NAME: nt\nSYMBOL_NAME:  nt!Foo+12\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 : nt!Foo+0x12\nffff`0003 ffff`0004 : 0 : baddrv+0x99\n\nHALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff800`00200000 fffff800`00300000   baddrv baddrv.sys\nfffff800`00400000 fffff800`00500000   newfilt newfilt.sys\nHALLOW_LM_END\n", "b.dmp");
+            var f = new Findings();
+            f.Incidents.Add(new Incident { Time = new DateTime(2026, 3, 10, 20, 0, 0), BlueScreen = true, Code = 0xD1, DumpFile = "a.dmp", Has1001 = true });
+            f.Incidents.Add(new Incident { Time = new DateTime(2026, 3, 14, 20, 0, 0), BlueScreen = true, Code = 0xD1, DumpFile = "b.dmp", Has1001 = true });
+            f.Drivers.Add(new DriverInstall { Time = new DateTime(2026, 3, 12, 9, 0, 0), ImageFile = "newfilt.sys", Kernel = true });
+            f.Drivers.Add(new DriverInstall { Time = new DateTime(2026, 3, 12, 9, 0, 0), ImageFile = "ntfs.sys", Kernel = true });
+            var marks = new List<ChangeMark> { ChangeMark.New("Updated the VPN", new DateTime(2026, 3, 11, 12, 0, 0)), ChangeMark.New("too early", new DateTime(2026, 3, 1)) };
+            var cmp = CrashCompare.For(f.Incidents[1], f, new List<DumpAnalysis> { d1, d2 }, new Facts(), marks);
+            Ok(cmp.SameCode == 1 && cmp.Lines.Any(x => x.StartsWith("Same code as 1 earlier crash: 0xD1")), "same bugcheck? yes - 0xD1 again");
+            Ok(cmp.SameDriverAgain && cmp.RepeatDrivers.Contains("baddrv.sys") && cmp.Lines.Any(x => x.StartsWith("baddrv.sys") && x.Contains("on the stack again")), "same driver on the stack? yes - baddrv.sys again");
+            Ok(cmp.FirstTime.Contains("newfilt.sys") && cmp.NewDrivers.Count == 1 && cmp.NewDrivers[0].ImageFile == "newfilt.sys", "new driver since? newfilt.sys - installed since and loaded for the first time (Windows' own ntfs.sys left out)");
+            Ok(cmp.ChangesBefore.Count == 1 && cmp.Lines.Any(x => x.Contains("\"Updated the VPN\"") && x.Contains("didn't stop")), "it came after a change you marked (only the one between the two crashes)");
+            Ok(cmp.Summary.Contains("baddrv.sys on the stack again") && cmp.Summary.Contains("same code"), "summary sentence: " + cmp.Summary);
+            var first = CrashCompare.For(f.Incidents[0], f, new List<DumpAnalysis> { d1, d2 }, new Facts(), null);
+            Ok(first.First && first.Summary == null && first.Lines[0].StartsWith("The first crash"), "the first crash: nothing to compare with yet");
+            var one = PatternFinder.Find(new List<DumpAnalysis> { d1 }, new Findings { Incidents = new List<Incident> { f.Incidents[0] } }, new Facts());
+            Ok(one.Top != null && !one.Top.Body.Contains("The newest crash ("), "one crash only: the verdict isn't padded with a comparison");
+        }
+
+        // ================================================================ v1.2: before / after marks, crash-free streak, old settings, SIDs
+        static void BeforeAfterAndSettings()
+        {
+            var f = new Findings();
+            f.Incidents.Add(new Incident { Time = new DateTime(2026, 3, 1, 12, 0, 0) });
+            f.Incidents.Add(new Incident { Time = new DateTime(2026, 3, 9, 12, 0, 0) });
+            f.Incidents.Add(new Incident { Time = new DateTime(2026, 3, 11, 12, 0, 0) });
+            var now = new DateTime(2026, 3, 15, 18, 0, 0);
+            Ok(Streak.Current(f, now) == 4 && Streak.Longest(f, now) == 8 && Streak.Current(new Findings(), now) == null, "crash-free: 4 days now, longest gap 8 days, none = no streak");
+            Ok(Streak.DaysText(0) == "under a day" && Streak.DaysText(1) == "1 day" && Streak.DaysText(5) == "5 days", "streak words");
+            var before = ChangeMark.New("EXPO off", new DateTime(2026, 3, 5, 9, 0, 0)); var after = ChangeMark.New("Removed the emulator", new DateTime(2026, 3, 12, 9, 0, 0));
+            Ok(Streak.Since(before, f, now) == "2 crashes since (last 11 Mar 2026)" && Streak.Since(after, f, now) == "No crash since - 3 crash-free days", "since each mark: \"" + Streak.Since(before, f, now) + "\" / \"" + Streak.Since(after, f, now) + "\"");
+            Ok(ChangeMark.New("   ", now) == null && ChangeMark.New(new string('x', 200), now).Text.Length == 80 && ChangeMark.New("a\r\nb", now).Text == "a  b", "marks: empty refused, long cut to 80, one line");
+
+            // a settings file from 1.1 (no WatchCrashes, no Changes) loads with safe defaults
+            var sf = Path.Combine(Paths.Dir, "settings.json");
+            File.WriteAllText(sf, "{\"Look\":\"dark\",\"UseHallowAccent\":true,\"SymbolDownload\":false,\"ShowAppCrashes\":false,\"DaysBack\":30,\"CdbPath\":null,\"LastUpdateCheck\":null,\"LastCrashShown\":null}");
+            var old = DoctorSettings.Load();
+            Ok(old.DaysBack == 30 && !old.SymbolDownload && !old.WatchCrashes && old.Marks.Count == 0, "a 1.1 settings file loads: watch off, no marks, the rest kept");
+            File.WriteAllText(sf, "{\"Changes\":null,\"WatchCrashes\":true}");
+            var nul = DoctorSettings.Load(); Ok(nul.WatchCrashes && nul.Marks != null && nul.Marks.Count == 0, "\"Changes\": null is fine");
+            var ns = new DoctorSettings(); ns.Marks.Add(before); ns.Save();
+            var back = DoctorSettings.Load(); var json = File.ReadAllText(sf);
+            Ok(back.Marks.Count == 1 && back.Marks[0].Text == "EXPO off" && back.Marks[0].When == before.When && !json.Contains("\"Marks\"") && !json.Contains("\"When\""), "marks round-trip through settings.json (no computed fields written)");
+            File.Delete(sf);
+
+            // controller: add / remove (asks first - in --snap mode it doesn't show the question)
+            var c = new Controller(new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), IsFake = true }, new DoctorSettings(), true);
+            Fmt.Now = Demo.Today;
+            Ok(c.AddChange("  ") != null && c.S.Marks.Count == 0, "an empty mark is refused with a hint");
+            Ok(c.AddChange("Turned EXPO off") == null && c.S.Marks.Count == 1 && c.St.Changes.Count == 1 && c.S.Marks[0].When == Demo.Today, "a mark gets today's date and reaches the state");
+            c.RemoveChange(c.S.Marks[0], null);
+            Ok(c.S.Marks.Count == 0 && c.St.Changes.Count == 0, "removing a mark");
+            Ok(!c.StatusJson().Contains("EXPO"), "status.json: marks are counted, never quoted");
+
+            // the report: marks with before / after words; SIDs scrubbed
+            var s = FixtureState(); s.Changes = Demo.Changes();
+            var rep = Report.Build(s, NextSteps.Build(s), "Windows 11", ScrubContext.Current());
+            Ok(rep.Contains("### Changes made (before / after)") && rep.Contains("Turned EXPO off") && rep.Contains("since"), "report: the changes you marked, with crashes / crash-free days since");
+            var sc = new ScrubContext { UserName = "alice", MachineName = "ALICE-DESKTOP", UserProfile = @"C:\Users\alice" };
+            var sid = Report.Scrub("owner S-1-5-21-1111111111-2222222222-3333333333-1001, cloud S-1-12-1-111-222-333-444, system S-1-5-18", sc);
+            Ok(!sid.Contains("1111111111") && !sid.Contains("S-1-12-1-111") && sid.Contains("<sid>") && sid.Contains("S-1-5-18"), "scrub: account SIDs out (well-known ones like S-1-5-18 kept)");
         }
 
         // ================================================================ optional, opt-in only: cdb on a dump you name, read only, local symbols only

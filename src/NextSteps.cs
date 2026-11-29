@@ -22,6 +22,7 @@ namespace HallowDoctor
         public PatternResult P = new PatternResult();
         public HealthReport H;
         public string CdbPath; public bool UninstallInstalled, SymbolDownload = true; public int DaysBack = 90;
+        public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: before / after marks (from Settings)
         public int Unanalysed { get { return DumpFiles.Count(n => !Dumps.Any(d => string.Equals(d.DumpFile, n, StringComparison.OrdinalIgnoreCase))); } }
     }
 
@@ -124,7 +125,7 @@ namespace HallowDoctor
             if (s.Dumps.Count > 0 && (memVerdict || p.Stack.Count > 0))
                 steps.Add(new Step { Id = "verifier", Icon = "flask", Title = "If crashes continue: Driver Verifier (advanced, instructions only)", Body = "Makes a buggy driver crash with its own name. Hallow Doctor shows the steps but never turns it on.", Action = "verifier-text", ActionLabel = "Show the steps", Detail = VerifierFor(p) });
             if (anyCrash)
-                steps.Add(new Step { Id = "watch", Icon = "clock", Title = "Change one thing at a time, then wait", Body = "Note today's date. If there's no crash for two weeks, add things back one by one (EXPO, apps you removed) and give each a week - then you'll know exactly what it was." });
+                steps.Add(new Step { Id = "watch", Icon = "clock", Title = "Change one thing at a time, then wait", Body = "Mark each change on the Crashes page (\"EXPO off\", \"removed the emulator\") - Hallow Doctor counts the crash-free days since. If there's no crash for two weeks, add things back one by one (EXPO, apps you removed) and give each a week - then you'll know exactly what it was." });
             if (steps.Count == 0)
                 steps.Add(new Step { Id = "fine", Icon = "circle-check", Done = true, Title = "Nothing to do", Body = "No crashes in the last " + s.DaysBack + " days and nothing worrying in the health checks." });
             return steps;

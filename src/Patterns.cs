@@ -28,6 +28,7 @@ namespace HallowDoctor
         public List<Verdict> Verdicts = new List<Verdict>();
         public int WindowsOwnFaults, DistinctPlaces, MemoryKind; public List<string> Codes = new List<string>(); public List<string> Places = new List<string>();
         public Verdict Top { get { return Verdicts.FirstOrDefault(); } }
+        public Comparison Latest;   // v1.2: the newest crash next to the earlier ones
         // the drivers worth acting on, most likely first
         public List<Suspect> TopSuspects(int n)
         {
@@ -102,6 +103,13 @@ namespace HallowDoctor
             r.Stack = order(all.Values.Where(s => s.OnStack > 0));
             r.RecentInstalls = order(r.RecentInstalls);
             r.Verdicts = Verdicts(r, ok, f, n);
+            // v1.2: the newest crash compared with the earlier ones - one sentence added to the top verdict
+            var newest = CrashCompare.Newest(f);
+            if (newest != null)
+            {
+                r.Latest = CrashCompare.For(newest, f, ok, facts, null);
+                var top = r.Top; if (top != null && top.Kind != "none" && r.Latest.Summary != null) top.Body += " " + r.Latest.Summary;
+            }
             return r;
         }
 

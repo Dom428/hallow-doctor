@@ -5,7 +5,30 @@ minidumps, `cdb -z dump -c "!analyze -v"`, `lm n` across every dump, recent kern
 and RAM speed - into one window, and says what the crashes have in common.
 
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
-Windows.
+Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
+
+## What's new in 1.2
+
+- **Watch mode** (Settings > *Watch for new crashes*, off by default): `HallowDoctor.exe --watch` starts when you sign in (a per-user
+  `HKCU\...\Run` entry named *Hallow Doctor watch*, removed when you turn it off or uninstall). It notices a new crash event in the
+  System log (1001 BugCheck / 41 Kernel-Power / 6008) with `EventLogWatcher` - plus a catch-up read at start, since those events
+  are written while Windows starts again - and shows **one** quiet notification in the corner: *"Your PC crashed yesterday at 02:38
+  - analyse it?"*. It waits until the restart's events have settled (WER's late 1001 is folded into the same notice), gives the
+  sign-in 45 seconds, and **never shows anything during a full-screen game or presentation** (Windows' "busy / D3D full screen /
+  presentation" state, or a window covering its monitor) - it just waits. It never takes focus and closes by itself after 3
+  minutes; the crash then waits in the app. Clicking it opens Hallow Doctor on the new crash (pipe `open new`, or a fresh start).
+  The watcher only reads the event log; it never asks for admin.
+- **The new crash, compared**: a card on top of the Crashes page with *Copy and analyse the new dump* (the same one-UAC helper flow;
+  only *Analyse* if it's already copied) and what changed since the earlier crashes: the same bugcheck code or a new one, the same
+  third-party driver on the stack again (or Windows' own code again, in a new place), drivers loaded for the first time, kernel
+  drivers installed or updated since the previous crash (7045), and whether it came after a change you marked. The top verdict on
+  the Patterns page gets one sentence about the newest crash, and the Patterns page and the report get the full comparison.
+- **Before / after**: mark a change ("EXPO off", "removed the emulator") - it goes on the timeline with today's date and shows
+  "No crash since - 4 crash-free days" or "2 crashes since". Removing a mark asks first.
+- **Crash-free streak**: the third tile on the Crashes page shows the days since the last crash and the longest gap; the report
+  says it too.
+- Reports also scrub account SIDs (`S-1-5-21-...`, `S-1-12-1-...`). status.json gains `watching`, `newCrash`, `crashFreeDays`,
+  `changesMarked` (counts and flags only).
 
 ## What's new in 1.1
 
@@ -60,7 +83,7 @@ Windows.
   **Driver Verifier as text only** (with this PC's installed suspects filled in, anti-cheat left out, and `verifier /reset`), and
   "change one thing at a time".
 - **Report** - Markdown / plain text to save or copy: summary, timeline, each dump's analysis, verdicts and driver tables, health,
-  the checklist. User folders, the user name, the PC's name, UNC paths and e-mail addresses are scrubbed.
+  the checklist. User folders, the user name, the PC's name, UNC paths, account SIDs and e-mail addresses are scrubbed.
 
 ## What needs admin, and why
 
@@ -84,12 +107,14 @@ elevation with a *different* admin account isn't supported (that account's `%LOC
 ## Family
 
 - Pipe `HallowFamily.Doctor.<user>` (this user only, never the network) and `HallowDoctor.exe --cmd <line>`: `ping`, `status`,
-  `open [crashes|dumps|patterns|health|steps|report|settings]`, `menu`, `invoke <id>` (the pages + `refresh`), `quit` (refused with
+  `open [crashes|dumps|patterns|health|steps|report|settings|new]` (`new` = Crashes with the watcher's new crash, 1.2), `menu`
+  (with *New crash* while one waits), `invoke <id>` (the pages + `refresh`), `quit` (refused with
   `error busy` while dumps are copied or analysed).
 - `status.json` in `%APPDATA%\HallowDoctor`: counts and states only - `blueScreens`, `unexpectedShutdowns`, `daysBack`,
   `lastBlueScreen`, `dumpsCopied`, `dumpsAnalysed`, `cdbInstalled`, `suspectDrivers`, `verdict` (`windows-own` / `same-driver` /
   `hardware` / `power` / `recent` / `none`), `confidence`, `wheaErrors`, `memTest` (`pass` / `fail` / `none`), `healthWarnings`,
-  `openSteps`, `loading`, `busy`, `look`, `lastCrash`. Never a driver, dump, code, path or name.
+  `openSteps`, `loading`, `busy`, `look`, `lastCrash`, and since 1.2 `watching`, `newCrash`, `crashFreeDays`, `changesMarked`.
+  Never a driver, dump, code, path, name or the text of a change mark. `watch.json` (same folder) holds the watcher's times only.
 - `theme.json` light / dark + the Hallow accent (own accent: sky blue `#8EC5F2`); crash reports in `%APPDATA%\HallowDoctor\crashes`
   with paths and registry keys scrubbed; updates from GitHub releases of `Dom428/hallow-doctor` (asks first, checks SHA-256).
 - Per-monitor DPI v2 manifest (`asInvoker`); icons from the siblings' `Icons.g.cs` (`tools\gen-icons.ps1`); app icon
@@ -138,7 +163,10 @@ no-dump variants, 41 with the power button, 6008 binary and localized text, WHEA
 `!analyze -v` + `lm n` outputs in cdb's exact layout - `tests\fixtures`), Windows-vs-third-party classification, the pattern finder on
 the four made-up crashes (a fictional emulator hypervisor, anti-cheat and VPN drivers in every crash; "Windows' own code" verdict),
 health parsers, next steps, report scrubbing, the helper protocol (test mode, fake Minidump, tampered / outside / unknown task lists
-refused), and pipe / status (counts only). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+refused), pipe / status (counts only), and since 1.2 the watcher (made-up events through a fake source: starting point, settling,
+sign-in calm, full-screen game, one notice, WER's late 1001 folded in, "1 more since"; the sign-in entry is a file in the test
+folder, never the registry), the comparison (fixtures and made-up dumps: same / new code, same driver on the stack again, new
+drivers, marks), streaks, before / after marks, 1.1 settings files and SID scrubbing. The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

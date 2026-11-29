@@ -1,4 +1,13 @@
-HALLOW DOCTOR 1.1 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.2 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.2
+- WATCH MODE (Settings, off by default): a small helper with no window and no tray icon starts when you sign in. After a crash it
+  shows one quiet notification ("Your PC crashed at 14:32 - analyse it?") once you're back in Windows - never during a full-screen
+  game. Clicking it opens Hallow Doctor on that crash with "Copy and analyse the new dump" (one admin prompt, as before).
+- THE NEW CRASH, COMPARED: same code as before? the same driver on the stack again? drivers installed since the previous crash?
+  The verdict on the Patterns page is updated with the answer.
+- BEFORE / AFTER: mark a change ("EXPO off", "removed the emulator") on the timeline and see the crash-free days since.
+- A crash-free streak on the Crashes page. Reports also leave out account SIDs.
 
 WHAT'S NEW IN 1.1
 - A cleaner, calmer look matching Hallow Hub: text tabs along the top, borderless cards, quiet buttons, a slim status bar.
@@ -32,6 +41,7 @@ PRIVACY
 Everything stays on this PC. Other Hallow apps only see counts (blue screens, dumps, warnings) - never a driver, file, path or code.
 
 UNINSTALL
-Windows Settings > Apps > Hallow Doctor > Uninstall. You choose whether to keep the copied dumps and their analysis.
+Windows Settings > Apps > Hallow Doctor > Uninstall. You choose whether to keep the copied dumps and their analysis. The watch-mode
+sign-in entry is removed too.
 
 Icons: Font Awesome Free by Fonticons, Inc. (CC BY 4.0) - see FontAwesome-LICENSE.txt.

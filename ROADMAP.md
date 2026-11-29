@@ -1,6 +1,15 @@
 # Hallow Doctor - roadmap
 
-## 1.1 (this version)
+## 1.2 (this version)
+- **Watch mode** (optional, off by default): a background helper started at sign-in notices a new 1001 / 41 / 6008 event
+  (EventLogWatcher + a catch-up read) and shows one quiet notification after sign-in - never during a full-screen game - that
+  opens Doctor on the new crash with "Copy and analyse the new dump".
+- **The new crash, compared** with the earlier ones: same bugcheck? same third-party driver on the stack? drivers loaded for the
+  first time, kernel drivers installed since the previous crash, changes you marked; one sentence added to the top verdict.
+- **Before / after**: mark a change ("removed the emulator", "EXPO off") on the timeline; crash-free days (or crashes) since each.
+- Crash-free streak tile (days since the last crash, longest gap); account SIDs scrubbed from reports.
+
+## 1.1
 - A cleaner, calmer look matching Hallow Hub: text tabs, borderless cards, quiet buttons, a slim status bar.
 
 ## 1.0
@@ -12,20 +21,17 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.2 - next
-- **Watch mode**: notice a new 1001 / 41 event while running (EventLogWatcher) and offer "Copy and analyse the new dump".
-- **Before / after**: mark a change ("removed the emulator", "EXPO off") on the timeline; show crash-free days since each change.
+## 1.3 - next
 - **More from cdb**: `!thread` / `.cxr` stack of the faulting thread when `!analyze` used the bugcheck stack; `lmvm <module>` for the
   faulting third-party module's timestamp and version.
 - **Driver age**: for third-party drivers in every crash, the file date / version from the DriverStore, flagging drivers older than
   the Windows build.
 - **WHEA details**: decode the error record (processor core / memory bank / PCIe device) from the event's raw data.
-
-## 1.2
 - **SATA SMART** (reallocated / pending sectors) through an opt-in admin read, added to the same helper as an explicit second task.
 - **Kernel / full memory dumps** (`C:\Windows\MEMORY.DMP`): offer to copy only when there are no minidumps; warn about size.
 - **Reliability Monitor history**: the stability index over time as a small chart next to the crash timeline.
 - Report: an optional "include driver list" appendix for forums that ask for it.
+- Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).
 
 ## Later / ideas
 - Hallow Hub card: "4 blue screens this month - likely RAM or a driver" with Open Patterns.

@@ -22,6 +22,7 @@ namespace HallowDoctor
             { "How to get it", "download" }, { "Hide", "chevron-right" }, { "Copy the winget command", "copy" }, { "Schedule memory test", "memory" }, { "Test again", "memory" },
             { "Open in Hallow Uninstall", "arrow-up-right-from-square" }, { "Save report...", "floppy-disk" }, { "Copy to clipboard", "clipboard" }, { "Open the data folder", "folder-open" },
             { "Open the dumps folder", "folder-open" }, { "Show all", "chevron-down" }, { "Show fewer", "chevron-right" }, { "Back", "chevron-left" },
+            { "Copy and analyse the new dump", "shield-halved" }, { "Copy the new dump", "shield-halved" }, { "Remove", "trash-can" }, { "Mark change", "check" }, { "Patterns", "chart-line" }, { "Done", "check" },
         };
         static readonly string[][] Prefixes = { new[] { "Update", "download" }, new[] { "Analyse", "magnifying-glass" } };
         public static string ForLabel(string label)
