@@ -1,6 +1,9 @@
 # Hallow Doctor - roadmap
 
-## 1.2 (this version)
+## 1.2.1 (this version)
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
+
+## 1.2
 - **Watch mode** (optional, off by default): a background helper started at sign-in notices a new 1001 / 41 / 6008 event
   (EventLogWatcher + a catch-up read) and shows one quiet notification after sign-in - never during a full-screen game - that
   opens Doctor on the new crash with "Copy and analyse the new dump".

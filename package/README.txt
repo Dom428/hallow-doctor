@@ -1,4 +1,7 @@
-HALLOW DOCTOR 1.2 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.2.1 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.2.1 - CLEANER WORDING
+- Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About
 
 WHAT'S NEW IN 1.2
 - WATCH MODE (Settings, off by default): a small helper with no window and no tray icon starts when you sign in. After a crash it

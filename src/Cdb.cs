@@ -56,7 +56,7 @@ namespace HallowDoctor
         {
             var a = new DumpAnalysis { DumpFile = dumpFile };
             text = text ?? "";
-            if (text.Trim().Length == 0) { a.Error = "cdb gave no output."; return a; }
+            if (text.Trim().Length == 0) { a.Error = "The analysis gave no output. Details: cdb returned nothing."; return a; }
             a.MiniDump = text.IndexOf("Mini Kernel Dump File", StringComparison.OrdinalIgnoreCase) >= 0;
             uint code;
             var bc = Field(text, "BUGCHECK_CODE");
@@ -81,7 +81,7 @@ namespace HallowDoctor
             if (text.IndexOf("Symbols can not be loaded", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Kernel symbols are WRONG", StringComparison.OrdinalIgnoreCase) >= 0) a.Symbolized = false;
             Modules(text, a);
             if (a.Code == 0) a.Error = text.IndexOf("Could not open dump file", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Failed to open", StringComparison.OrdinalIgnoreCase) >= 0
-                ? "cdb couldn't open the dump (damaged or incomplete?)." : "No bugcheck found in cdb's output.";
+                ? "The dump couldn't be opened (damaged or incomplete?). Details: cdb couldn't open it." : "No crash code found in the analysis. Details: no bugcheck in cdb's output.";
             return a;
         }
 
@@ -187,7 +187,7 @@ namespace HallowDoctor
                     {
                         try { p.Kill(); } catch { }
                         p.WaitForExit(5000);
-                        error = cancel != null && cancel() ? "Stopped." : "cdb took longer than " + (timeoutMs / 60000) + " minutes and was stopped.";
+                        error = cancel != null && cancel() ? "Stopped." : "The analysis took longer than " + (timeoutMs / 60000) + " minutes and was stopped. Details: cdb timed out.";
                         return null;
                     }
                 }
@@ -195,7 +195,7 @@ namespace HallowDoctor
                 var text = outTask.Result; try { errTask.Wait(2000); } catch { }
                 return text;
             }
-            catch (Exception e) { error = "cdb couldn't run: " + Crash.NoPaths(e.Message); return null; }
+            catch (Exception e) { error = "The analysis couldn't run. Details: cdb: " + Crash.NoPaths(e.Message); return null; }
             finally { if (p != null) p.Dispose(); }
         }
 

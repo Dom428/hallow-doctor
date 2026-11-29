@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.2";
+        public const string Version = "1.2.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -440,14 +440,14 @@ namespace HallowDoctor
         public void CheckForUpdate(bool manual)
         {
             if (Paths.TestMode || SnapMode) return;
-            if (manual) UpdateText = "Checking GitHub for a newer Hallow Doctor...";
+            if (manual) UpdateText = "Checking for a newer Hallow Doctor...";
             new Thread(() =>
             {
                 var r = Updater.Latest();
                 ui.BeginInvoke(new Action(() =>
                 {
                     S.LastUpdateCheck = DateTime.Now.ToString("s"); S.Save();
-                    if (r == null) { if (manual) UpdateText = "Couldn't reach GitHub - try again later."; }
+                    if (r == null) { if (manual) UpdateText = "Couldn't reach the update server - try again later."; }
                     else if (!Updater.IsNewer(r)) { if (manual) UpdateText = "You have the newest version (v" + Program.Version + ")."; }
                     else { pending = r; UpdateText = "Hallow Doctor v" + r.Version.ToString(2) + " is available."; if (!manual) Message = UpdateText + " Settings > About installs it."; }
                     Fire();
@@ -459,7 +459,7 @@ namespace HallowDoctor
         {
             if (pending == null) return;
             if (Busy) { MessageBox.Show(owner, "Dumps are being copied or analysed - update when that's done.", "Update Hallow Doctor"); return; }
-            if (MessageBox.Show(owner, "Install Hallow Doctor v" + pending.Version.ToString(2) + " now?\n\nIt downloads from GitHub, checks the file, and reopens by itself.", "Update Hallow Doctor", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(owner, "Install Hallow Doctor v" + pending.Version.ToString(2) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself.", "Update Hallow Doctor", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
             var r = pending; UpdateText = "Updating..."; Fire();
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Doctor reopens by itself."; Fire(); })); }) { IsBackground = true }.Start();
         }

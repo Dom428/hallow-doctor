@@ -33,6 +33,7 @@ namespace HallowDoctor
                     Shot(dir, "steps-" + tag, wide, 0, w => { w.OpenSteps.Add("verifier"); w.Go("steps"); }, true);
                     Shot(dir, "report-" + tag, wide, h, w => w.Go("report"), true);
                     Shot(dir, "settings-" + tag, wide, h, w => w.Go("settings"), true);
+                    Shot(dir, "settings-full-" + tag, wide, 0, w => w.Go("settings"), true);   // 1.2.1: down to Settings > About ("What powers Hallow Doctor")
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
             }

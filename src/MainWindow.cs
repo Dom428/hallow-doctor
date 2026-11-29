@@ -317,7 +317,7 @@ namespace HallowDoctor
             if (bs && !analysed && !(inc != null && inc.Has1001 && dumpFile == null))
             {
                 var label = copied ? "Analyse the new dump" : C.St.CdbPath != null ? "Copy and analyse the new dump" : "Copy the new dump";
-                var tip = copied ? "Runs cdb on it (read only, in the background)" : "Asks for admin once - copies C:\\Windows\\Minidump\\*.dmp to Hallow Doctor's own folder" + (C.St.CdbPath != null ? ", then analyses the new one" : "");
+                var tip = copied ? "Analyses it (read only, in the background)" : "Asks for admin once - copies C:\\Windows\\Minidump\\*.dmp to Hallow Doctor's own folder" + (C.St.CdbPath != null ? ", then analyses the new one" : "");
                 var b = AccentBtn(label, tip, C.CopyAndAnalyseFresh); b.IsEnabled = !C.Busy && (!copied || C.St.CdbPath != null); b.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(b);
             }
             if (analysed && cmp.Dump != null) { var d = Ui.Ghost("Details", "Open the new dump's analysis", () => { SelectedDump = cmp.Dump.DumpFile; Go("dumps"); }); d.Margin = new Thickness(0, 0, 8, 6); row.Children.Add(d); }
@@ -381,22 +381,22 @@ namespace HallowDoctor
             Button copy = Ui.Btn(st.DumpFiles.Count == 0 ? "Copy crash dumps" : "Copy again", "Asks for admin once: copies C:\\Windows\\Minidump\\*.dmp to Hallow Doctor's own folder. Nothing else is changed.", C.CopyDumps); copy.IsEnabled = !C.Busy;
             Button an = null;
             if (C.Analysing) an = Ui.Ghost("Stop", "Stop the analysis after the current dump", C.StopAnalysis);
-            else if (st.CdbPath != null && st.Unanalysed > 0) { an = AccentBtn("Analyse dumps", "Runs cdb on each new dump (read only, low priority)", C.AnalyseAll); an.IsEnabled = !C.Busy; }
-            sp.Children.Add(Header("Crash dumps", "Windows' small memory dumps, copied to Hallow Doctor's folder and analysed with Microsoft's cdb (read only).", copy, an));
+            else if (st.CdbPath != null && st.Unanalysed > 0) { an = AccentBtn("Analyse dumps", "Analyses each new dump (read only, low priority)", C.AnalyseAll); an.IsEnabled = !C.Busy; }
+            sp.Children.Add(Header("Crash dumps", "Windows' small memory dumps, copied to Hallow Doctor's folder and analysed with Microsoft's debugging tools (read only).", copy, an));
 
             // cdb + symbols
             var tool = new StackPanel(); tool.Children.Add(Ui.Label("ANALYSIS TOOL"));
             if (st.CdbPath != null)
             {
                 tool.Children.Add(Note("circle-check", "#6ED28C", "Microsoft's Debugging Tools (cdb.exe) are installed."));
-                tool.Children.Add(Note(st.SymbolDownload ? "download" : "lock", "#8F88A0", st.SymbolDownload ? "Symbols: cdb downloads Microsoft's public symbols into Hallow Doctor's folder the first time (a few hundred MB, from Microsoft only). Turn it off in Settings to stay offline - function names may then be missing, module names still work." : "Symbols: local only (download is off in Settings). Function names may be missing; module names still work."));
+                tool.Children.Add(Note(st.SymbolDownload ? "download" : "lock", "#8F88A0", st.SymbolDownload ? "Symbols: the first analysis downloads Microsoft's public symbols into Hallow Doctor's folder the first time (a few hundred MB, from Microsoft only). Turn it off in Settings to stay offline - function names may then be missing, module names still work." : "Symbols: local only (download is off in Settings). Function names may be missing; module names still work."));
             }
             else
             {
                 tool.Children.Add(Note("triangle-exclamation", "#FFB060", "cdb.exe isn't installed, so dumps can be copied but not analysed yet. Hallow Doctor doesn't download it for you."));
                 var t = CodeBox(NextSteps.CdbHelp); tool.Children.Add(t);
                 var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-                row.Children.Add(Ui.Ghost("Copy the winget command", "Copies the command to the clipboard - paste it in a terminal yourself", () => { try { Clipboard.SetText("winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\""); C.Say("Copied. Paste it in a terminal (Windows asks for admin), then press Refresh here."); } catch { } }));
+                row.Children.Add(Ui.Ghost("Copy the app installer command", "Copies the Windows app installer command to the clipboard - paste it in a terminal yourself", () => { try { Clipboard.SetText("winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\""); C.Say("Copied. Paste it in a terminal (Windows asks for admin), then press Refresh here."); } catch { } }));
                 var rf = Ui.Ghost("Refresh", "Look for cdb.exe again", C.Refresh); rf.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(rf);
                 tool.Children.Add(row);
             }
@@ -491,7 +491,7 @@ namespace HallowDoctor
                 sp.Children.Add(Ui.Small("Drivers that were loaded earlier in this Windows session and unloaded before the crash - anti-cheat drivers come and go with games."));
             }
             var row = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var again = Ui.Ghost("Analyse again", "Run cdb on this dump again (e.g. after turning symbols on)", () => { var f = Cdb.CacheFile(d.DumpFile); try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
+            var again = Ui.Ghost("Analyse again", "Analyse this dump again (e.g. after turning symbols on)", () => { var f = Cdb.CacheFile(d.DumpFile); try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
             again.IsEnabled = !C.Busy && C.St.CdbPath != null; row.Children.Add(again);
             sp.Children.Add(row);
             return Ui.Card(sp);
@@ -768,7 +768,7 @@ namespace HallowDoctor
             days.SelectionChanged += (s, e) => { var it = days.SelectedItem as ComboBoxItem; if (it == null) return; C.S.DaysBack = (int)it.Tag; C.S.Save(); C.Refresh(); };
             an.Children.Add(days);
             an.Children.Add(Ui.Switch("Show app crashes on the Crashes page (Application log)", C.S.ShowAppCrashes, v => { C.S.ShowAppCrashes = v; C.S.Save(); C.Refresh(); }));
-            an.Children.Add(Ui.Switch("Let cdb download Microsoft's public symbols (first analysis only, into Hallow Doctor's folder)", C.S.SymbolDownload, v => { C.S.SymbolDownload = v; C.S.Save(); C.Recompute(false); Rebuild(); }));
+            an.Children.Add(Ui.Switch("Download Microsoft's public symbols for dump analysis (first analysis only, into Hallow Doctor's folder)", C.S.SymbolDownload, v => { C.S.SymbolDownload = v; C.S.Save(); C.Recompute(false); Rebuild(); }));
             an.Children.Add(Ui.Small("Symbols come from Microsoft's symbol server (msdl.microsoft.com) and make function names readable. Off = nothing is downloaded; module names - what the pattern finder uses - still work."));
             an.Children.Add(Ui.Small("cdb.exe: " + (C.St.CdbPath != null ? "found" + (C.SnapMode ? "" : " (" + C.St.CdbPath + ")") : "not installed - see the Dumps page") + ". Dumps, analysis and symbols live in " + (C.SnapMode || Paths.TestMode ? "%LOCALAPPDATA%\\HallowDoctor" : Paths.LocalDir) + "."));
             var fr = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -792,9 +792,27 @@ namespace HallowDoctor
             ub.Children.Add(Ui.Ghost("Crash reports", Crash.Files().Count + " saved on this PC", () => C.OpenFolder(Crash.Dir)));
             about.Children.Add(ub);
             if (C.UpdateText != null) { var u = Ui.Small(C.UpdateText); u.Margin = new Thickness(0, 8, 0, 0); about.Children.Add(u); }
-            about.Children.Add(Ui.Small("Icons: Font Awesome Free (CC BY 4.0). Dump analysis: Microsoft's cdb.exe, if you have it installed."));
+            // 1.2.1: the one place that names everything Hallow Doctor is built on (everyday screens use Hallow's own words)
+            var pw = Ui.Label("What powers Hallow Doctor"); pw.Margin = new Thickness(0, 16, 0, 6); about.Children.Add(pw);
+            foreach (var line in PoweredBy) about.Children.Add(Bullet(line));
+            var talk = Ui.Small("Hallow Doctor talks only to the update server and, when symbol download is on, Microsoft's symbol server. Crash reports stay on this PC."); talk.Margin = new Thickness(0, 8, 0, 0); about.Children.Add(talk);
             sp.Children.Add(Ui.Card(about));
             return Scroller(sp);
+        }
+        public static readonly string[] PoweredBy = {
+            "Crashes and unexpected shutdowns: Windows' event log (System, and Application when app crashes are on), read only. The background watcher reads the same log.",
+            "Dump analysis: Microsoft's Debugging Tools for Windows (cdb.exe), if you installed it. Symbols: Microsoft's public symbol server (msdl.microsoft.com), only when symbol download is on.",
+            "Health: Windows Management Instrumentation (BIOS, RAM, disks, Reliability Monitor), Windows Memory Diagnostic and Windows' hardware error (WHEA) events.",
+            "Copying dumps: one Windows admin prompt for Hallow Doctor's own helper, only when you click.",
+            "Updates: GitHub releases, checked with SHA-256 before installing.",
+            "Icons: Font Awesome Free (CC BY 4.0, licence in FontAwesome-LICENSE.txt)." };
+        static UIElement Bullet(string text)
+        {
+            var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.Children.Add(new TextBlock { Text = "•", FontSize = 11.5, Foreground = Ui.Res("Muted"), Margin = new Thickness(0, 2, 0, 0) });
+            var t = Ui.Small(text); Grid.SetColumn(t, 1); g.Children.Add(t);
+            return g;
         }
     }
 }

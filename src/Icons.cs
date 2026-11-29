@@ -19,7 +19,7 @@ namespace HallowDoctor
             { "Cancel", "xmark" }, { "x", "xmark" }, { "Close", "xmark" }, { "OK", "check" }, { "Settings", "gear" }, { "Check for updates", "arrows-rotate" },
             { "Updating...", "spinner" }, { "Crash reports", "folder-open" }, { "Refresh", "arrows-rotate" }, { "Copy crash dumps", "shield-halved" }, { "Copy again", "shield-halved" },
             { "Analyse dumps", "magnifying-glass" }, { "Analyse again", "magnifying-glass" }, { "Stop", "ban" }, { "Details", "chevron-right" }, { "Show the steps", "chevron-down" }, { "Hide the steps", "chevron-right" },
-            { "How to get it", "download" }, { "Hide", "chevron-right" }, { "Copy the winget command", "copy" }, { "Schedule memory test", "memory" }, { "Test again", "memory" },
+            { "How to get it", "download" }, { "Hide", "chevron-right" }, { "Copy the app installer command", "copy" }, { "Schedule memory test", "memory" }, { "Test again", "memory" },
             { "Open in Hallow Uninstall", "arrow-up-right-from-square" }, { "Save report...", "floppy-disk" }, { "Copy to clipboard", "clipboard" }, { "Open the data folder", "folder-open" },
             { "Open the dumps folder", "folder-open" }, { "Show all", "chevron-down" }, { "Show fewer", "chevron-right" }, { "Back", "chevron-left" },
             { "Copy and analyse the new dump", "shield-halved" }, { "Copy the new dump", "shield-halved" }, { "Remove", "trash-can" }, { "Mark change", "check" }, { "Patterns", "chart-line" }, { "Done", "check" },

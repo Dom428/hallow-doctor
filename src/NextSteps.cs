@@ -58,7 +58,7 @@ namespace HallowDoctor
                             Body = "Dump analysis uses cdb.exe from the Windows SDK's Debugging Tools. Hallow Doctor doesn't download it for you.", Detail = CdbHelp });
                     else if (s.Unanalysed > 0)
                         steps.Add(new Step { Id = "analyse", Icon = "magnifying-glass", Title = "Analyse " + Fmt.Count(s.Unanalysed, "dump"), Action = "analyse", ActionLabel = "Analyse dumps",
-                            Body = "Runs cdb on each dump (read only, in the background)." + (s.SymbolDownload ? " The first time, it downloads Microsoft's public symbols (a few hundred MB) - you can turn that off in Settings." : "") });
+                            Body = "Analyses each dump (read only, in the background)." + (s.SymbolDownload ? " The first time, it downloads Microsoft's public symbols (a few hundred MB) - you can turn that off in Settings." : "") });
                     else steps.Add(new Step { Id = "analyse", Icon = "magnifying-glass", Done = true, Title = "All dumps analysed", Body = "See the Patterns page for what they have in common." });
                 }
             }
@@ -157,7 +157,7 @@ namespace HallowDoctor
 
         public const string CdbHelp =
             "cdb.exe is part of Microsoft's \"Debugging Tools for Windows\" (in the Windows SDK). Install it one of these ways:\n\n" +
-            "\u2022 With winget, in a terminal:  winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\"\n" +
+            "\u2022 With the Windows app installer (paste this into a terminal):  winget install --id Microsoft.WindowsSDK.10.0.26100 --override \"/features OptionId.WindowsDesktopDebuggers /quiet\"\n" +
             "\u2022 Or download the Windows SDK installer from Microsoft (search \"Windows SDK download\"), run it and tick only \"Debugging Tools for Windows\".\n\n" +
             "Hallow Doctor looks for it in C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe (or on PATH). WinDbg from the Microsoft Store doesn't include a cdb.exe Hallow Doctor can use.";
     }
