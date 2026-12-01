@@ -57,7 +57,8 @@ namespace HallowDoctor
 
         static string Esc(string s) { return (s ?? "").Replace("|", "\\|").Replace("\r", " ").Replace("\n", " "); }
 
-        public static string Build(State s, List<Step> steps, string windows, ScrubContext ctx)
+        public static string Build(State s, List<Step> steps, string windows, ScrubContext ctx) { return Build(s, steps, windows, ctx, null); }
+        public static string Build(State s, List<Step> steps, string windows, ScrubContext ctx, IFileFacts facts)
         {
             var f = s.F ?? new Findings(); var p = s.P ?? new PatternResult(); var h = s.H;
             var sb = new StringBuilder();
@@ -70,6 +71,7 @@ namespace HallowDoctor
             sb.AppendLine("- Blue screens: " + f.BlueScreens + (f.BlueScreens > 0 ? " (" + string.Join(", ", f.Incidents.Where(i => i.BlueScreen).GroupBy(i => Bugchecks.Hex(i.Code)).Select(g => g.Key + (g.Count() > 1 ? " x" + g.Count() : ""))) + ")" : ""));
             sb.AppendLine("- Unexpected shutdowns without a dump: " + f.HardShutdowns);
             sb.AppendLine("- Crash dumps copied: " + s.DumpFiles.Count + ", analysed: " + s.Dumps.Count(d => d.Ok));
+            if (s.MemDump != null && !s.HasMinidumps) sb.AppendLine("- Memory dump (MEMORY.DMP): " + Fmt.Size(s.MemDump.Size) + " from " + Fmt.When(s.MemDump.Written) + (s.MemDump.Copied ? ", copied (kept on this PC)" : ", not copied"));
             sb.AppendLine("- Hardware errors (WHEA): " + f.Whea.Count + (f.Whea.Count > 0 ? " (" + f.Whea.Count(w => w.Fatal) + " fatal)" : ""));
             var mt = f.LastMemTest; sb.AppendLine("- Windows Memory Diagnostic: " + (mt == null ? "no result found" : (mt.Passed == true ? "passed" : mt.Passed == false ? "FOUND ERRORS" : mt.Result) + " on " + Fmt.Date(mt.Time)));
             if (p.Top != null) sb.AppendLine("- Verdict (" + p.Top.Confidence.ToLowerInvariant() + "): " + p.Top.Title.Replace("\u2192", "->"));
@@ -118,6 +120,13 @@ namespace HallowDoctor
                     if (d.FailureBucket != null) sb.AppendLine("- Failure bucket: " + Esc(d.FailureBucket));
                     if (d.StackTop.Count > 0) { sb.AppendLine("- Stack top:"); sb.AppendLine(); sb.AppendLine("```"); foreach (var fr in d.StackTop.Take(6)) sb.AppendLine(fr); sb.AppendLine("```"); }
                     if (!d.Symbolized) sb.AppendLine("- Note: without symbols the function names are missing; the module names still count.");
+                    // v1.3: more from cdb (lmvm, !thread / .cxr)
+                    if (d.More != null)
+                    {
+                        foreach (var l in CdbMore.Words(d, facts)) sb.AppendLine("- " + Esc(l));
+                        foreach (var t in new[] { d.More.Context, d.More.Thread })
+                            if (t != null && t.Frames.Count > 0) { sb.AppendLine(); sb.AppendLine("```"); sb.AppendLine("(" + t.Source + ")"); foreach (var fr in t.Frames.Take(8)) sb.AppendLine(fr); sb.AppendLine("```"); }
+                    }
                     sb.AppendLine("- Modules loaded: " + d.Loaded.Count + ", recently unloaded: " + d.Unloaded.Count);
                     sb.AppendLine();
                 }
@@ -139,6 +148,16 @@ namespace HallowDoctor
             table("Recently unloaded in every crash (third-party)", p.UnloadedEvery, true);
             table("Loaded in some crashes only (third-party)", p.Sometimes, true);
             table("Kernel drivers installed in the 2 weeks before the first crash", p.RecentInstalls, true);
+            // v1.3: driver age; anti-cheat named as anti-cheat, information only
+            if (p.Aged.Count > 0)
+            {
+                sb.AppendLine("### Driver age (third-party drivers seen in the crashes)"); sb.AppendLine();
+                sb.AppendLine("| Driver | From | Date on this PC | Version | Old (> " + DriverAges.OldYears + " years) |"); sb.AppendLine("|---|---|---|---|---|");
+                foreach (var x in p.Aged) sb.AppendLine("| " + Esc(x.Info.Image) + " | " + Esc(x.Info.Vendor) + (x.Info.Category == "anticheat" ? " (anti-cheat)" : "") + " | " + (x.Age.Date.HasValue ? Fmt.Date(x.Age.Date) : "-") + " | " + Esc(x.Age.Version ?? "-") + " | " + (x.Old ? "yes" : "no") + " |");
+                sb.AppendLine();
+            }
+            var ac = p.Every.Concat(p.UnloadedEvery).Concat(p.Sometimes).Concat(p.Stack).Where(x => x.Info.Category == "anticheat").Select(x => x.Info.Vendor).Distinct().ToList();
+            if (ac.Count > 0) { sb.AppendLine("Anti-cheat seen in the crashes: " + Esc(string.Join(", ", ac)) + ". Information only - Hallow Doctor never removes, disables or touches anti-cheat or game files."); sb.AppendLine(); }
 
             sb.AppendLine("## Health");
             sb.AppendLine();
@@ -149,7 +168,14 @@ namespace HallowDoctor
                 sb.AppendLine("- RAM: " + HealthParse.RamWords(h.Ram) + (h.Ram != null && h.Ram.PartNumber != null ? " Part number " + Esc(h.Ram.PartNumber) + "." : ""));
                 if (h.Ram != null) sb.AppendLine("- EXPO / XMP: " + HealthParse.ProfileHint(h.Ram));
                 foreach (var d in h.Disks) sb.AppendLine("- Disk " + Esc(d.Model) + " (" + d.Bus + (d.Media != null ? " " + d.Media : "") + ", " + Fmt.Size(d.Size) + "): " + HealthParse.DiskWords(d) + (d.CountersNeedAdmin && d.Source == "Windows storage health" ? " (wear / temperature need admin to read)" : ""));
+                if (s.Smart != null) foreach (var d in s.Smart.Disks) sb.AppendLine("- SATA SMART " + Esc(d.Model) + ": " + SmartParse.Words(d) + (d.Warning ? " - NEEDS ATTENTION" : ""));   // v1.3
                 if (h.Stability.HasValue) sb.AppendLine("- Reliability Monitor stability index: " + h.Stability.Value.ToString("0.0", CultureInfo.InvariantCulture) + " / 10 (" + Fmt.Date(h.StabilityTime) + ")");
+            }
+            if (f.Whea.Count > 0)   // v1.3: decoded WHEA records
+            {
+                sb.AppendLine("- Hardware errors (WHEA), decoded:");
+                foreach (var g in f.Whea.GroupBy(w => w.Plain).OrderByDescending(k => k.Count())) sb.AppendLine("  - " + g.Count() + " x " + Esc(g.Key) + ", last " + Fmt.When(g.Max(w => w.Time)));
+                foreach (var l in WheaDecode.Summary(f.Whea)) sb.AppendLine("  - " + Esc(l));
             }
             var kern = f.Drivers.Where(d => d.Kernel && d.Time >= Fmt.Now.AddDays(-30)).ToList();
             sb.AppendLine("- Kernel drivers installed in the last 30 days: " + kern.Count + (kern.Count > 0 ? " (" + string.Join(", ", kern.Select(d => d.ImageFile).Distinct(StringComparer.OrdinalIgnoreCase).Take(15)) + ")" : ""));

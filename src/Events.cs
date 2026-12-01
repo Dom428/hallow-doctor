@@ -45,7 +45,13 @@ namespace HallowDoctor
         }
     }
     public class DriverInstall { public DateTime Time; public string Service, ImageFile, StartType; public bool Kernel; }
-    public class WheaEvent { public DateTime Time; public int Id; public bool Fatal; public string What; }
+    public class WheaEvent
+    {
+        public DateTime Time; public int Id; public bool Fatal; public string What;
+        // v1.3: decoded from the event's raw error record (Whea.cs): which part, where, and the kind of error, in plain words
+        public string Part, Where, Kind, Severity; public bool Decoded;
+        public string Plain { get { return Where == null ? What : Where + (Kind != null ? " - " + Kind : "") + " (" + (Severity ?? (Fatal ? "fatal" : "corrected")) + ")"; } }
+    }
     public class MemTest { public DateTime Time; public string Result; public bool? Passed; public int BadPages; public string Launch; }
     public class AppCrash { public DateTime Time; public string App, Module; }
 
@@ -174,7 +180,9 @@ namespace HallowDoctor
         public static WheaEvent ParseWhea(LogEvent e)
         {
             string w; if (!WheaWords.TryGetValue(e.Id, out w)) w = e.Level <= 2 ? "Hardware error" : "Hardware error (corrected)";
-            return new WheaEvent { Time = e.Time, Id = e.Id, Fatal = e.Level == 1 || e.Level == 2 || e.Id == 1 || e.Id == 18 || e.Id == 20 || e.Id == 46, What = w };
+            var r = new WheaEvent { Time = e.Time, Id = e.Id, Fatal = e.Level == 1 || e.Level == 2 || e.Id == 1 || e.Id == 18 || e.Id == 20 || e.Id == 46, What = w };
+            try { WheaDecode.Apply(e, r); } catch { }   // v1.3: the raw error record (or the event's named fields) -> part, place, kind
+            return r;
         }
         public static MemTest ParseMemTest(LogEvent e)
         {

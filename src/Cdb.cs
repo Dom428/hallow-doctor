@@ -6,7 +6,8 @@
 // (Microsoft's public symbols, fetched on first use), else only local stores (no network). An existing WinDbg cache
 // (C:\ProgramData\Dbg\sym) is read too. Test mode: never a server.
 // The output is parsed for BUGCHECK_CODE, MODULE_NAME / IMAGE_NAME, FAILURE_BUCKET_ID, PROCESS_NAME, the top of the stack and the
-// loaded / recently unloaded modules.
+// loaded / recently unloaded modules. v1.3: a second, smaller read-only pass per dump (lmvm of the blamed module; !thread / .cxr when
+// !analyze used the bugcheck stack) - see More.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -29,6 +30,9 @@ namespace HallowDoctor
         public List<LoadedModule> Loaded = new List<LoadedModule>();
         public List<string> Unloaded = new List<string>();
         public bool MiniDump, Symbolized = true; public string Error;
+        // v1.3: did !analyze show only the bugcheck's own stack (KeBugCheckEx on top, no .cxr / .trap)? + the context it could use
+        public bool BugcheckStack; public string StackCommand, ContextCmd;
+        public DumpMore More; public bool MoreRead;   // v1.3: the second, smaller cdb pass (lmvm of the blamed module, the faulting thread's own stack)
         public BugcheckInfo Info { get { return Bugchecks.Get(Code); } }
         public bool Ok { get { return Error == null && Code != 0; } }
         // the module the crash happened in: MODULE_NAME, else the part of SYMBOL_NAME / the bucket before "!"
@@ -80,6 +84,22 @@ namespace HallowDoctor
             a.Symbolized = !(a.StackTop.Count > 0 && a.StackTop.All(s => !s.Contains("!")));
             if (text.IndexOf("Symbols can not be loaded", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Kernel symbols are WRONG", StringComparison.OrdinalIgnoreCase) >= 0) a.Symbolized = false;
             Modules(text, a);
+            // v1.3: which stack !analyze showed, and a saved context (.cxr) or trap frame (.trap) it names
+            a.StackCommand = Field(text, "STACK_COMMAND");
+            var first = FirstRawFrame(text);
+            var sc = (a.StackCommand ?? "").ToLowerInvariant();
+            a.BugcheckStack = first != null && first.EndsWith("!KeBugCheckEx", StringComparison.OrdinalIgnoreCase) && !sc.Contains(".cxr") && !sc.Contains(".trap");
+            var cx = Regex.Match(text, @"^CONTEXT:\s+[0-9a-f`]+\s+--\s+\(\.cxr\s+(0x[0-9a-f]+)\)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            var tf = Regex.Match(text, @"^TRAP_FRAME:\s+[0-9a-f`]+\s+--\s+\(\.trap\s+(0x[0-9a-f]+)\)", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            if (cx.Success) a.ContextCmd = ".cxr " + cx.Groups[1].Value.ToLowerInvariant();
+            else if (tf.Success) a.ContextCmd = ".trap " + tf.Groups[1].Value.ToLowerInvariant();
+            else if (a.Args.Length == 4)
+            {
+                // the bugcheck's own parameters: 0x7E arg 4 and 0x3B arg 3 are a context record, 0x8E arg 3 a trap frame
+                string addr = a.Code == 0x7E ? a.Args[3] : a.Code == 0x3B || a.Code == 0x8E ? a.Args[2] : null;
+                if (addr != null && Regex.IsMatch(addr, "^0x[0-9a-f]{8,16}$", RegexOptions.IgnoreCase) && Regex.IsMatch(addr, "[1-9a-f]", RegexOptions.IgnoreCase))
+                    a.ContextCmd = (a.Code == 0x8E ? ".trap " : ".cxr ") + addr.ToLowerInvariant();
+            }
             if (a.Code == 0) a.Error = text.IndexOf("Could not open dump file", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Failed to open", StringComparison.OrdinalIgnoreCase) >= 0
                 ? "The dump couldn't be opened (damaged or incomplete?). Details: cdb couldn't open it." : "No crash code found in the analysis. Details: no bugcheck in cdb's output.";
             return a;
@@ -110,6 +130,19 @@ namespace HallowDoctor
                 r.Add(f); if (r.Count >= 10) break;
             }
             return r;
+        }
+
+        // v1.3: the first frame of STACK_TEXT as cdb printed it (before KeBugCheckEx is skipped)
+        public static string FirstRawFrame(string text)
+        {
+            var i = text.IndexOf("\nSTACK_TEXT:", StringComparison.Ordinal); if (i < 0) return null;
+            foreach (var raw in text.Substring(i + 1).Split('\n').Skip(1))
+            {
+                var l = raw.TrimEnd('\r'); if (l.Trim().Length == 0) continue;
+                var k = l.LastIndexOf(" : ", StringComparison.Ordinal); if (k < 0) return null;
+                var f = l.Substring(k + 3).Trim(); if (f.Length > 0) return f;
+            }
+            return null;
         }
 
         // "lm n": "fffff800`2ae00000 fffff800`2b23b000   win32kfull win32kfull.sys"; "Unloaded modules:" lines have a (truncated) name only
@@ -161,16 +194,20 @@ namespace HallowDoctor
             return string.Join(";", parts);
         }
         public const string Commands = "!analyze -v; .echo HALLOW_LM_BEGIN; lm n; .echo HALLOW_LM_END; q";
-        public static string Arguments(string dump, string symPath) { return "-z \"" + dump + "\" -y \"" + symPath + "\" -c \"" + Commands + "\""; }
+        public static string Arguments(string dump, string symPath) { return Arguments(dump, symPath, Commands); }
+        public static string Arguments(string dump, string symPath, string commands) { return "-z \"" + dump + "\" -y \"" + symPath + "\" -c \"" + commands + "\""; }
 
         // runs cdb on one dump; returns its whole output (null + error on failure). Low priority, time limit, cancellable.
-        public static string Run(string cdb, string dump, string symPath, int timeoutMs, Func<bool> cancel, out string error)
+        public static string Run(string cdb, string dump, string symPath, int timeoutMs, Func<bool> cancel, out string error) { return Run(cdb, dump, symPath, Commands, timeoutMs, cancel, out error); }
+        // v1.3: the same, with other read-only commands (the "more" pass: lmvm, !thread, .cxr + kn - see CdbMore.Commands)
+        public static string Run(string cdb, string dump, string symPath, string commands, int timeoutMs, Func<bool> cancel, out string error)
         {
             error = null;
+            if (commands == null || commands.IndexOf('"') >= 0) { error = "Nothing to run."; return null; }
             if (Snap.On) { error = "not in --snap"; return null; }
             if (cdb == null || !File.Exists(cdb)) { error = "cdb.exe isn't installed."; return null; }
             if (!File.Exists(dump)) { error = "The dump file is gone."; return null; }
-            var psi = new ProcessStartInfo(cdb, Arguments(dump, symPath)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            var psi = new ProcessStartInfo(cdb, Arguments(dump, symPath, commands)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
                 StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Path.GetDirectoryName(dump) };
             foreach (var v in new[] { "_NT_SYMBOL_PATH", "_NT_ALT_SYMBOL_PATH", "_NT_SYMCACHE_PATH", "_NT_EXECUTABLE_IMAGE_PATH", "_NT_SOURCE_PATH" }) psi.EnvironmentVariables.Remove(v);
             Process p = null;
@@ -201,5 +238,7 @@ namespace HallowDoctor
 
         // the cached output for a dump (analysis\<dump>.cdb.txt)
         public static string CacheFile(string dumpName) { return Path.Combine(Paths.Analysis, dumpName + ".cdb.txt"); }
+        // v1.3: the "more" pass's output (analysis\<dump>.more.txt)
+        public static string MoreFile(string dumpName) { return Path.Combine(Paths.Analysis, dumpName + ".more.txt"); }
     }
 }

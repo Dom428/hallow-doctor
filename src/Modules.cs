@@ -4,7 +4,7 @@
 //   3. not found and not in the list = third-party, vendor unknown ("not on this PC now" - often already removed)
 // Known third-party drivers get a vendor and a category (emulator hypervisor, anti-cheat, VPN / network filter, low-level hardware
 // access, ...) with a "risk" weight: how often that kind of driver is the cause of memory-corruption crashes. Risk is a hint for
-// ranking, never a verdict on its own.
+// ranking, never a verdict on its own. v1.3: driver age (IDriverAge) - the DriverStore package's DriverVer, else the file's version / date.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -45,6 +45,32 @@ namespace HallowDoctor
     {
         // the driver file on this PC: false = not found. company = version info; signer = embedded signature's organisation (or null)
         bool Find(string image, out string company, out string signer);
+    }
+
+    // v1.3: driver age. Date / version of a third-party driver on this PC: the driver package's own "DriverVer" (its INF in the
+    // DriverStore - the date Windows shows in Device Manager), else the file's version and date. Read only.
+    public class DriverAge { public DateTime? Date; public string Version, From; }
+    public interface IDriverAge { DriverAge Age(string image); }   // null = not found
+    public static class DriverAges
+    {
+        public const int OldYears = 3;   // a driver dated more than 3 years ago is "old": worth looking for a newer version
+        public static bool IsOld(DriverAge a, DateTime now) { return a != null && a.Date.HasValue && a.Date.Value < now.AddYears(-OldYears); }
+        // "DriverVer = 03/14/2019,2.1.0.4" (the date is always month/day/year)
+        public static DriverAge FromInf(string inf)
+        {
+            var m = Regex.Match(inf ?? "", @"^\s*DriverVer\s*=\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*(?:,\s*([0-9][0-9.]*))?", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            if (!m.Success) return null;
+            int mo = int.Parse(m.Groups[1].Value), d = int.Parse(m.Groups[2].Value), y = int.Parse(m.Groups[3].Value);
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1990 || y > 2100) return null;
+            try { return new DriverAge { Date = new DateTime(y, mo, Math.Min(d, DateTime.DaysInMonth(y, mo))), Version = m.Groups[4].Success && m.Groups[4].Value.Length > 0 ? m.Groups[4].Value : null, From = "driver package" }; }
+            catch { return null; }
+        }
+        public static string Words(DriverAge a, DateTime now)
+        {
+            if (a == null) return "date unknown";
+            var s = (a.Date.HasValue ? "dated " + a.Date.Value.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) + " (" + Fmt.Ago(a.Date) + ")" : "date unknown") + (a.Version != null ? ", version " + a.Version : "");
+            return s;
+        }
     }
 
     public static class Modules
@@ -240,24 +266,30 @@ namespace HallowDoctor
     }
 
     // ---- the real files: System32\drivers, System32, then the DriverStore (indexed once, in the background). Read only.
-    public class RealFileFacts : IFileFacts
+    public class RealFileFacts : IFileFacts, IDriverAge
     {
         readonly string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        Dictionary<string, string> store; readonly object gate = new object();
+        Dictionary<string, List<string>> store; readonly object gate = new object();
         readonly Dictionary<string, Tuple<bool, string, string>> cache = new Dictionary<string, Tuple<bool, string, string>>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, DriverAge> ages = new Dictionary<string, DriverAge>(StringComparer.OrdinalIgnoreCase);
         public RealFileFacts() { if (Paths.TestMode) throw new InvalidOperationException("the real driver files aren't read in test mode"); }
+        static bool BadName(string image) { return string.IsNullOrEmpty(image) || image.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0; }
+        // the file Windows uses: System32\drivers, System32, else the DriverStore (caller holds the lock)
+        string PathOf(string image)
+        {
+            foreach (var d in new[] { Path.Combine(win, "System32", "drivers"), Path.Combine(win, "System32") }) { var p = Path.Combine(d, image); if (File.Exists(p)) return p; }
+            Index(); List<string> l; return store.TryGetValue(image, out l) ? l[0] : null;
+        }
         public bool Find(string image, out string company, out string signer)
         {
             company = signer = null;
-            if (string.IsNullOrEmpty(image) || image.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            if (BadName(image)) return false;
             lock (gate)
             {
                 Tuple<bool, string, string> c;
                 if (!cache.TryGetValue(image, out c))
                 {
-                    string path = null;
-                    foreach (var d in new[] { Path.Combine(win, "System32", "drivers"), Path.Combine(win, "System32") }) { var p = Path.Combine(d, image); if (File.Exists(p)) { path = p; break; } }
-                    if (path == null) { Index(); store.TryGetValue(image, out path); }
+                    string path = PathOf(image);
                     if (path == null) c = Tuple.Create(false, (string)null, (string)null);
                     else
                     {
@@ -271,25 +303,77 @@ namespace HallowDoctor
                 company = c.Item2; signer = c.Item3; return c.Item1;
             }
         }
+        string StoreRoot { get { return Path.Combine(win, "System32", "DriverStore", "FileRepository"); } }
         void Index()
         {
             if (store != null) return;
-            store = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            store = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                var root = Path.Combine(win, "System32", "DriverStore", "FileRepository");
-                foreach (var d in Directory.GetDirectories(root))
-                    try { foreach (var f in Directory.EnumerateFiles(d, "*.sys", SearchOption.AllDirectories)) { var n = Path.GetFileName(f); if (!store.ContainsKey(n)) store[n] = f; } } catch { }
+                foreach (var d in Directory.GetDirectories(StoreRoot))
+                    try { foreach (var f in Directory.EnumerateFiles(d, "*.sys", SearchOption.AllDirectories)) { var n = Path.GetFileName(f); List<string> l; if (!store.TryGetValue(n, out l)) store[n] = l = new List<string>(); l.Add(f); } } catch { }
             }
             catch { }
+        }
+
+        // v1.3: the driver's date / version. The DriverStore package whose copy matches the file in use (same file version) gives the
+        // INF's DriverVer; without a package, the file's own version and date. Read only.
+        public DriverAge Age(string image)
+        {
+            if (BadName(image)) return null;
+            lock (gate)
+            {
+                DriverAge a;
+                if (ages.TryGetValue(image, out a)) return a;
+                a = null;
+                try
+                {
+                    var path = PathOf(image);
+                    if (path != null)
+                    {
+                        var ver = FileVer(path);
+                        List<string> copies; store.TryGetValue(image, out copies);
+                        var best = (copies ?? new List<string>()).Select(c => new { Copy = c, Inf = Inf(c) }).Where(x => x.Inf != null)
+                            .OrderByDescending(x => ver != null && FileVer(x.Copy) == ver).ThenByDescending(x => x.Inf.Date).FirstOrDefault();
+                        if (best != null) { a = best.Inf; if (a.Version == null) a.Version = ver; }
+                        else a = new DriverAge { Date = File.GetLastWriteTime(path), Version = ver, From = "file" };
+                    }
+                }
+                catch { a = null; }
+                ages[image] = a; return a;
+            }
+        }
+        static string FileVer(string path)
+        {
+            try { var v = FileVersionInfo.GetVersionInfo(path).FileVersion; if (string.IsNullOrWhiteSpace(v)) return null; return v.Trim().Split(' ')[0]; } catch { return null; }
+        }
+        // the package folder is the first folder under FileRepository; its *.inf holds DriverVer
+        DriverAge Inf(string copy)
+        {
+            try
+            {
+                var root = StoreRoot.TrimEnd('\\') + "\\";
+                if (!copy.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
+                var rest = copy.Substring(root.Length); var k = rest.IndexOf('\\'); if (k <= 0) return null;
+                var pkg = Path.Combine(StoreRoot, rest.Substring(0, k));
+                foreach (var inf in Directory.GetFiles(pkg, "*.inf", SearchOption.TopDirectoryOnly))
+                {
+                    var a = DriverAges.FromInf(File.ReadAllText(inf)); if (a != null) return a;
+                }
+            }
+            catch { }
+            return null;
         }
     }
 
     // ---- tests / snaps: a made-up list of files that "exist"
-    public class FakeFileFacts : IFileFacts
+    public class FakeFileFacts : IFileFacts, IDriverAge
     {
         public readonly Dictionary<string, string[]> Files = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);   // image -> { company, signer }
+        public readonly Dictionary<string, DriverAge> Ages = new Dictionary<string, DriverAge>(StringComparer.OrdinalIgnoreCase);    // v1.3: image -> made-up date / version
         public FakeFileFacts Add(string image, string company, string signer) { Files[image] = new[] { company, signer }; return this; }
+        public FakeFileFacts Dated(string image, DateTime date, string version) { Ages[image] = new DriverAge { Date = date, Version = version, From = "driver package" }; return this; }
+        public DriverAge Age(string image) { DriverAge a; return Ages.TryGetValue(image, out a) ? a : null; }
         public bool Find(string image, out string company, out string signer)
         {
             string[] v; company = signer = null;

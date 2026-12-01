@@ -1,6 +1,19 @@
 # Hallow Doctor - roadmap
 
-## 1.2.1 (this version)
+## 1.3 (this version)
+- **More from cdb**: `lmvm <blamed module>` (version, build date, company); `!thread` and `.cxr` / `.trap` + `kn` when `!analyze`
+  used the bugcheck stack - in plain words on the dump's details and in the report; third-party code there counts as "on the stack".
+- **Driver age**: DriverStore package date / version (else the file's) for third-party drivers seen in crashes; older than 3 years
+  flagged. Anti-cheat named as anti-cheat, information only (never removed, disabled or touched).
+- **WHEA details**: the error record decoded (processor core / memory module + bank / PCIe device; corrected vs fatal).
+- **SATA SMART** (reallocated / pending / uncorrectable sectors): opt-in admin read, the helper's second task.
+- **Kernel / full memory dumps** (`C:\Windows\MEMORY.DMP`): offered only when there are no minidumps, with size and a warning;
+  copied only on click (the helper's third task).
+
+## 1.2.2
+- Update prompts show the full version number.
+
+## 1.2.1
 - Cleaner wording: Hallow's own names on everyday screens; what powers it is under Settings > About.
 
 ## 1.2
@@ -24,14 +37,7 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.3 - next
-- **More from cdb**: `!thread` / `.cxr` stack of the faulting thread when `!analyze` used the bugcheck stack; `lmvm <module>` for the
-  faulting third-party module's timestamp and version.
-- **Driver age**: for third-party drivers in every crash, the file date / version from the DriverStore, flagging drivers older than
-  the Windows build.
-- **WHEA details**: decode the error record (processor core / memory bank / PCIe device) from the event's raw data.
-- **SATA SMART** (reallocated / pending sectors) through an opt-in admin read, added to the same helper as an explicit second task.
-- **Kernel / full memory dumps** (`C:\Windows\MEMORY.DMP`): offer to copy only when there are no minidumps; warn about size.
+## 1.4 - next
 - **Reliability Monitor history**: the stability index over time as a small chart next to the crash timeline.
 - Report: an optional "include driver list" appendix for forums that ask for it.
 - Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).

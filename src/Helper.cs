@@ -3,7 +3,9 @@
 //   HallowDoctor.exe --helper <plan.json> <sha256>       started by the app with Windows' admin prompt, only when you click "Copy crash dumps"
 // The helper:
 //   - accepts a task list only from Hallow Doctor's own plans folder, and only if its SHA-256 matches the hash on its command line
-//   - knows exactly one task: "copy-minidumps" - every *.dmp directly inside %WINDIR%\Minidump (names checked, no subfolders, no links)
+//   - knows exactly three tasks: "copy-minidumps" - every *.dmp directly inside %WINDIR%\Minidump (names checked, no subfolders, no links);
+//     v1.3 "read-sata-smart" - SATA drives' SMART tables (WMI root\wmi, read only, Smart.cs); v1.3 "copy-memory-dump" - %WINDIR%\MEMORY.DMP
+//     (offered only when there are no minidumps; needs its size + 1 GB free)
 //   - copies them to %LOCALAPPDATA%\HallowDoctor\dumps (it works the folders out itself; the list can't redirect them), never overwrites
 //     a different file, deletes nothing, changes nothing else, and writes <plan>.result.json
 // Test mode: the same exe and protocol, started WITHOUT the admin prompt, on a fake Minidump folder inside the test folder.
@@ -24,14 +26,19 @@ namespace HallowDoctor
     {
         public string Id, Created; public List<CopyTask> Tasks = new List<CopyTask>();
         public List<string> Copied = new List<string>(), Skipped = new List<string>(), Refused = new List<string>();
+        public List<SmartRaw> Smart = new List<SmartRaw>();   // v1.3: read-sata-smart's answer (filled by the helper)
         public string Json() { return new JavaScriptSerializer().Serialize(this); }
         public static CopyPlan FromJson(string s) { return new JavaScriptSerializer().Deserialize<CopyPlan>(s); }
-        public static CopyPlan New() { return new CopyPlan { Id = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6), Created = DateTime.Now.ToString("s"), Tasks = new List<CopyTask> { new CopyTask { Op = DumpCopy.Op } } }; }
+        public static CopyPlan New() { return New(DumpCopy.Op); }
+        public static CopyPlan New(string op) { return new CopyPlan { Id = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6), Created = DateTime.Now.ToString("s"), Tasks = new List<CopyTask> { new CopyTask { Op = op } } }; }
     }
 
     public static class DumpCopy
     {
         public const string Op = "copy-minidumps";
+        public const string SmartOp = "read-sata-smart";        // v1.3: the second task - read SATA drives' SMART counters (read only)
+        public const string MemoryOp = "copy-memory-dump";      // v1.3: the third - copy %WINDIR%\MEMORY.DMP (only offered when there are no minidumps)
+        public static readonly string[] Ops = { Op, SmartOp, MemoryOp };
         static readonly Regex SafeName = new Regex(@"^[A-Za-z0-9][A-Za-z0-9._\-]{0,80}\.dmp$", RegexOptions.IgnoreCase);
         public static bool IsSafeName(string n) { return n != null && SafeName.IsMatch(n) && !n.Contains(".."); }
         public static string Hash(string file) { using (var f = File.OpenRead(file)) using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant(); }
@@ -76,6 +83,28 @@ namespace HallowDoctor
             }
         }
 
+        // v1.3: MEMORY.DMP -> dumps\MEMORY-<yyMMdd-HHmm>.dmp (named by when Windows wrote it), only if there's room for it plus 1 GB
+        public static string MemoryName(DateTime written) { return "MEMORY-" + written.ToString("yyMMdd-HHmm", System.Globalization.CultureInfo.InvariantCulture) + ".dmp"; }
+        public static void CopyMemory(CopyPlan plan, string src, string dest, string root)
+        {
+            if (!SafeDest(dest, root)) throw new InvalidOperationException("the dumps folder isn't a plain folder");
+            if (!File.Exists(src)) return;   // no memory dump
+            if (IsLink(src)) throw new InvalidOperationException("the memory dump is a link");
+            Directory.CreateDirectory(dest);
+            if (!SafeDest(dest, root)) throw new InvalidOperationException("the dumps folder isn't a plain folder");
+            var f = new FileInfo(src); var name = MemoryName(f.LastWriteTime); var to = Path.Combine(dest, name);
+            if (File.Exists(to) && new FileInfo(to).Length == f.Length) { plan.Skipped.Add(name); return; }
+            if (File.Exists(to)) { plan.Refused.Add(name + ": a different file has this name"); return; }
+            var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dest))).AvailableFreeSpace;
+            if (free < f.Length + (1L << 30)) throw new InvalidOperationException("not enough free space for the memory dump (" + Fmt.Size(f.Length) + " plus 1 GB to spare, " + Fmt.Size(free) + " free)");
+            var tmp = to + ".part";
+            if (File.Exists(tmp)) File.Delete(tmp);   // our own unfinished copy from an earlier try
+            File.Copy(src, tmp, false);
+            File.Move(tmp, to);
+            File.SetLastWriteTime(to, f.LastWriteTime);
+            plan.Copied.Add(name);
+        }
+
         // the helper process. Exit codes: 0 done, 3 plan not in our plans folder, 4 changed since written, 5 unknown task, 1 failed
         public static int HelperMain(string planFile, string sha)
         {
@@ -85,10 +114,17 @@ namespace HallowDoctor
                 if (!Paths.Inside(planFile, Paths.Plans) || !planFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return 3;
                 if (Hash(planFile) != (sha ?? "").Trim().ToLowerInvariant()) return 4;
                 var plan = CopyPlan.FromJson(File.ReadAllText(planFile));
-                if (plan == null || plan.Tasks == null || plan.Tasks.Count == 0 || plan.Tasks.Any(t => t == null || t.Op != Op)) return 5;
+                if (plan == null || plan.Tasks == null || plan.Tasks.Count == 0 || plan.Tasks.Any(t => t == null || !Ops.Contains(t.Op))) return 5;
+                plan.Smart = new List<SmartRaw>();   // answers only come from the helper itself
                 foreach (var t in plan.Tasks)
                 {
-                    try { CopyAll(plan, Paths.Minidump, Paths.Dumps, Paths.LocalDir); t.Ok = true; }
+                    try
+                    {
+                        if (t.Op == Op) CopyAll(plan, Paths.Minidump, Paths.Dumps, Paths.LocalDir);
+                        else if (t.Op == MemoryOp) CopyMemory(plan, Paths.MemoryDump, Paths.Dumps, Paths.LocalDir);
+                        else if (t.Op == SmartOp) plan.Smart.AddRange(Paths.TestMode ? new FakeSmartReader().Read() : new RealSmartReader().Read());
+                        t.Ok = true;
+                    }
                     catch (Exception e) { t.Ok = false; t.Error = Crash.NoPaths(e.Message); }
                 }
                 File.WriteAllText(ResultFile(planFile), plan.Json(), new UTF8Encoding(false));
@@ -98,15 +134,36 @@ namespace HallowDoctor
         }
     }
 
+    // v1.3: Windows' memory dump as seen from the app (its size and date are readable without admin; its contents aren't)
+    public class MemDumpInfo
+    {
+        public long Size; public DateTime Written; public bool Copied;
+        public string Name { get { return DumpCopy.MemoryName(Written); } }
+        public static MemDumpInfo Probe(string path, IEnumerable<string> copied)
+        {
+            try
+            {
+                var f = new FileInfo(path); if (!f.Exists || f.Length <= 0) return null;
+                var m = new MemDumpInfo { Size = f.Length, Written = f.LastWriteTime };
+                m.Copied = copied != null && copied.Any(n => string.Equals(n, m.Name, StringComparison.OrdinalIgnoreCase));
+                return m;
+            }
+            catch { return null; }
+        }
+        public static bool IsMemoryCopy(string dumpName) { return dumpName != null && dumpName.StartsWith("MEMORY-", StringComparison.OrdinalIgnoreCase); }
+        public const string Warning = "It holds a copy of everything that was in memory at the crash - open documents, web pages, possibly passwords. Keep it on this PC: never upload or share it, even when asked for a dump (share the report instead). Analysing it takes longer than a small dump.";
+    }
+
     public interface IHelperLauncher { int Run(string exe, string planFile, string sha); }
     // the real one: "runas" = Windows' admin prompt. Only when the user clicks; never in test mode or --snap.
     public class ElevatedLauncher : IHelperLauncher
     {
+        public int WaitMinutes = 10;   // v1.3: longer for a big memory dump
         public int Run(string exe, string planFile, string sha)
         {
             if (Paths.TestMode || Snap.On) throw new InvalidOperationException("no admin prompt in test mode");
             var p = Process.Start(new ProcessStartInfo(exe, "--helper \"" + planFile + "\" " + sha) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
-            if (!p.WaitForExit(10 * 60 * 1000)) return -2;
+            if (!p.WaitForExit(WaitMinutes * 60 * 1000)) return -2;
             return p.ExitCode;
         }
     }
@@ -127,14 +184,22 @@ namespace HallowDoctor
     // the app's side: write the list, start the helper (one prompt), read the result, tidy up
     public static class DumpCopier
     {
-        public class Result { public int Copied, Skipped, Refused; public string Problem; public bool Cancelled; }
-        public static Result Run(IHelperLauncher launcher, string exe, bool alreadyAdmin)
+        public class Result { public int Copied, Skipped, Refused; public string Problem; public bool Cancelled; public List<string> Names = new List<string>(); public List<SmartRaw> Smart = new List<SmartRaw>(); }
+        public static Result Run(IHelperLauncher launcher, string exe, bool alreadyAdmin) { return Run(launcher, exe, alreadyAdmin, DumpCopy.Op); }
+        // v1.3: any one of the helper's tasks (copy-minidumps, read-sata-smart, copy-memory-dump)
+        public static Result Run(IHelperLauncher launcher, string exe, bool alreadyAdmin, string op)
         {
-            var r = new Result(); var plan = CopyPlan.New();
+            var r = new Result(); var plan = CopyPlan.New(op);
             if (alreadyAdmin && !Paths.TestMode)
             {
-                try { DumpCopy.CopyAll(plan, Paths.Minidump, Paths.Dumps, Paths.LocalDir); } catch (Exception e) { r.Problem = Crash.NoPaths(e.Message); }
-                r.Copied = plan.Copied.Count; r.Skipped = plan.Skipped.Count; r.Refused = plan.Refused.Count; return r;
+                try
+                {
+                    if (op == DumpCopy.MemoryOp) DumpCopy.CopyMemory(plan, Paths.MemoryDump, Paths.Dumps, Paths.LocalDir);
+                    else if (op == DumpCopy.SmartOp) plan.Smart.AddRange(new RealSmartReader().Read());
+                    else DumpCopy.CopyAll(plan, Paths.Minidump, Paths.Dumps, Paths.LocalDir);
+                }
+                catch (Exception e) { r.Problem = Crash.NoPaths(e.Message); }
+                r.Copied = plan.Copied.Count; r.Skipped = plan.Skipped.Count; r.Refused = plan.Refused.Count; r.Names = plan.Copied.ToList(); r.Smart = plan.Smart; return r;
             }
             Directory.CreateDirectory(Paths.Plans);
             var file = Path.Combine(Paths.Plans, plan.Id + ".json");
@@ -146,7 +211,7 @@ namespace HallowDoctor
             if (code == 0 && File.Exists(res))
             {
                 var done = CopyPlan.FromJson(File.ReadAllText(res));
-                r.Copied = done.Copied.Count; r.Skipped = done.Skipped.Count; r.Refused = done.Refused.Count;
+                r.Copied = done.Copied.Count; r.Skipped = done.Skipped.Count; r.Refused = done.Refused.Count; r.Names = done.Copied.ToList(); r.Smart = done.Smart ?? new List<SmartRaw>();
                 var bad = done.Tasks.FirstOrDefault(t => !t.Ok); if (bad != null) r.Problem = bad.Error;
             }
             else if (code == -1223) { r.Cancelled = true; r.Problem = "The admin prompt was cancelled - nothing was copied."; }

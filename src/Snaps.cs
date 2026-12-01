@@ -34,6 +34,13 @@ namespace HallowDoctor
                     Shot(dir, "report-" + tag, wide, h, w => w.Go("report"), true);
                     Shot(dir, "settings-" + tag, wide, h, w => w.Go("settings"), true);
                     Shot(dir, "settings-full-" + tag, wide, 0, w => w.Go("settings"), true);   // 1.2.1: down to Settings > About ("What powers Hallow Doctor")
+                    // v1.3: more from cdb (a fifth crash with the faulting thread's stack), the memory-dump offer, WHEA details + SATA SMART,
+                    // driver age (Patterns), the anti-cheat / old-driver steps
+                    Shot(dir, "dumps-more-" + tag, wide, 0, w => { w.SelectedDump = Demo.ThreadDumpFile; w.Go("dumps"); }, true, c => { c.St.Dumps.Add(Demo.ThreadDump()); c.St.DumpFiles.Add(Demo.ThreadDumpFile); c.Recompute(true); });
+                    Shot(dir, "dumps-memory-" + tag, wide, h, w => w.Go("dumps"), false, c => { c.St.DumpFiles.Clear(); c.St.Dumps.Clear(); c.St.MemDump = Demo.MemDump(); c.Recompute(true); });
+                    Shot(dir, "health-new-" + tag, wide, 0, w => w.Go("health"), true, c => { c.St.F.Whea.AddRange(Demo.Whea()); c.St.Smart = Demo.Smart(); c.Recompute(true); });
+                    Shot(dir, "patterns-age-" + tag, wide, 0, w => w.Go("patterns"), true, c => { c.St.Dumps.Add(Demo.ThreadDump()); c.St.DumpFiles.Add(Demo.ThreadDumpFile); c.St.F.Whea.AddRange(Demo.Whea()); c.Recompute(true); });
+                    Shot(dir, "steps-new-" + tag, wide, 0, w => w.Go("steps"), false, c => { c.St.DumpFiles.Clear(); c.St.Dumps.Clear(); c.St.MemDump = Demo.MemDump(); c.St.F.Whea.AddRange(Demo.Whea()); c.St.Smart = Demo.Smart(); c.Recompute(true); });
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
             }

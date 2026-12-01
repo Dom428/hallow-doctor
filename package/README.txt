@@ -1,4 +1,18 @@
-HALLOW DOCTOR 1.2.2 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.3 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.3
+- MORE FROM THE DEBUGGER: each dump also gets the blamed driver's version, build date and maker, and - when the usual analysis
+  only shows the blue screen's own stack - the stack of the thread that actually crashed. "Read more details" adds it to dumps
+  analysed before.
+- DRIVER AGE: third-party drivers seen in your crashes show their date; drivers more than 3 years old are marked "Old driver".
+- ANTI-CHEAT is named as anti-cheat and shown for information only. Hallow Doctor never removes, disables or touches anti-cheat
+  or game files.
+- HARDWARE ERRORS (WHEA) IN PLAIN WORDS: which processor core, memory module or PCI Express device reported them, and whether
+  they were corrected or fatal.
+- SATA SMART: "Read SATA SMART" on the Health page shows reallocated, pending and uncorrectable sectors (one admin prompt, only
+  when you click; it only reads).
+- MEMORY DUMP: if there are no small crash dumps but Windows kept a big memory dump (C:\Windows\MEMORY.DMP), Hallow Doctor offers
+  to copy it - it shows the size and warns first, and copies only when you click. Keep that file on your PC; never share it.
 
 WHAT'S NEW IN 1.2.2
 - Update prompts show the full version number (e.g. v1.4.1).
@@ -27,7 +41,8 @@ WHAT IT DOES
 - CRASHES: every blue screen (with its code explained in plain words) and every unexpected shutdown without a dump ("power loss
   or hard freeze") from Windows' event log. App crashes too, if you turn them on.
 - DUMPS: "Copy crash dumps" copies Windows' small crash dumps (C:\Windows\Minidump, admin-only) to Hallow Doctor's own folder -
-  one admin prompt, the only one Hallow Doctor ever asks for. If Microsoft's Debugging Tools (cdb.exe) are installed, each dump is
+  one admin prompt, only when you click (Hallow Doctor also asks for admin only when you click "Read SATA SMART" or copy the
+  memory dump). If Microsoft's Debugging Tools (cdb.exe) are installed, each dump is
   analysed: the code, the module it crashed in, the process, the failure bucket, the top of the stack and every driver that was
   loaded. Hallow Doctor never downloads cdb; it tells you how to get it.
 - PATTERNS: which third-party drivers were loaded in EVERY crash, which only sometimes, which were installed just before the first

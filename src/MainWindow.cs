@@ -17,7 +17,7 @@ namespace HallowDoctor
     {
         readonly Controller C; public bool ClosingForQuit;
         public string Page = "crashes";
-        public string SelectedDump; public bool ShowAllSometimes, ShowAllEvery, ShowCdbHelp;
+        public string SelectedDump; public bool ShowAllSometimes, ShowAllEvery, ShowCdbHelp, ShowAllAges;
         public readonly HashSet<string> OpenSteps = new HashSet<string>();
         ScrollViewer scroll; double keepScroll;
 
@@ -382,6 +382,7 @@ namespace HallowDoctor
             Button an = null;
             if (C.Analysing) an = Ui.Ghost("Stop", "Stop the analysis after the current dump", C.StopAnalysis);
             else if (st.CdbPath != null && st.Unanalysed > 0) { an = AccentBtn("Analyse dumps", "Analyses each new dump (read only, low priority)", C.AnalyseAll); an.IsEnabled = !C.Busy; }
+            else if (st.CdbPath != null && st.MissingMore > 0) { an = Ui.Ghost("Read more details", "Asks the debugger for the blamed module's version and date and the faulting thread's stack (dumps analysed before 1.3; read only)", C.AnalyseAll); an.IsEnabled = !C.Busy; }
             sp.Children.Add(Header("Crash dumps", "Windows' small memory dumps, copied to Hallow Doctor's folder and analysed with Microsoft's debugging tools (read only).", copy, an));
 
             // cdb + symbols
@@ -405,7 +406,7 @@ namespace HallowDoctor
             // the list
             var list = new StackPanel(); list.Children.Add(Ui.Label("DUMPS (" + st.DumpFiles.Count + ")"));
             if (st.DumpFiles.Count == 0)
-                list.Children.Add(WrapMuted(st.F.BlueScreens > 0 ? "None copied yet. \"Copy crash dumps\" asks for admin once and copies them from C:\\Windows\\Minidump - the only thing Hallow Doctor ever needs admin for." : "No dumps copied. Windows writes one per blue screen."));
+                list.Children.Add(WrapMuted(st.F.BlueScreens > 0 ? "None copied yet. \"Copy crash dumps\" asks for admin once and copies them from C:\\Windows\\Minidump - Hallow Doctor asks for admin only when you click." : "No dumps copied. Windows writes one per blue screen."));
             bool first = true;
             foreach (var name in st.DumpFiles.OrderByDescending(n => { var d = st.Dumps.FirstOrDefault(x => x.DumpFile == n); return d != null && d.CrashTime.HasValue ? d.CrashTime.Value : DateTime.MinValue; }).ThenByDescending(n => n))
             {
@@ -415,9 +416,25 @@ namespace HallowDoctor
             }
             sp.Children.Add(Ui.Card(list));
 
+            // v1.3: no small dumps, but Windows kept a kernel / full memory dump: offer it (size, warning) - copied only on click
+            if (!st.HasMinidumps && st.MemDump != null) sp.Children.Add(MemDumpCard(st.MemDump));
+
             var sel = st.Dumps.FirstOrDefault(x => x.DumpFile == SelectedDump);
             if (sel != null) sp.Children.Add(DumpDetail(sel));
             return Scroller(sp);
+        }
+        UIElement MemDumpCard(MemDumpInfo m)
+        {
+            var sp = new StackPanel(); sp.Children.Add(Ui.Label("MEMORY DUMP"));
+            if (m.Copied) sp.Children.Add(Note("circle-check", "#6ED28C", "Windows' memory dump from " + Fmt.When(m.Written) + " is copied (" + m.Name + ", " + Fmt.Size(m.Size) + "). It stays on this PC - never share it."));
+            else
+            {
+                sp.Children.Add(Wrap("No small crash dumps are copied, but Windows kept a memory dump: C:\\Windows\\MEMORY.DMP, " + Fmt.Size(m.Size) + ", written " + Fmt.When(m.Written) + ". Small dumps are quicker - try \"Copy crash dumps\" first; if there are none, Hallow Doctor can copy this one and analyse it the same way.", "Text"));
+                var w = Note("triangle-exclamation", "#FFB060", "It's large - copying needs " + Fmt.Size(m.Size) + " of free space. " + MemDumpInfo.Warning); ((FrameworkElement)w).Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(w);
+                var b = Ui.Btn("Copy the memory dump...", "Asks first (size, warning), then asks for admin once and copies MEMORY.DMP to Hallow Doctor's own folder. Nothing else is changed.", () => C.CopyMemoryDump(this));
+                b.IsEnabled = !C.Busy; b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(b);
+            }
+            return Ui.Card(sp);
         }
         UIElement Note(string icon, string hex, string text)
         {
@@ -479,6 +496,25 @@ namespace HallowDoctor
                 sp.Children.Add(CodeBox(string.Join("\n", d.StackTop.Take(8))));
                 if (!d.Symbolized) sp.Children.Add(Ui.Small("Without symbols the function names are missing; module names still count."));
             }
+            // v1.3: more from the debugger - the blamed module's version / date / maker, the faulting thread's own stack
+            if (d.More != null)
+            {
+                var ml = Ui.Label("MORE FROM THE DEBUGGER"); ml.Margin = new Thickness(0, 14, 0, 4); sp.Children.Add(ml);
+                if (d.More.Module != null)
+                {
+                    var lm = d.Loaded.FirstOrDefault(x => x.Name.Equals(d.More.Module.Name, StringComparison.OrdinalIgnoreCase));
+                    sp.Children.Add(Row("Blamed module", CdbMore.ModuleWords(d.More.Module, Modules.Classify(d.More.Module.Name, d.More.Module.Image ?? (lm != null ? lm.Image : d.ImageName), C.Src.Facts))));
+                }
+                foreach (var t in new[] { d.More.Context, d.More.Thread })
+                {
+                    if (t == null) continue;
+                    var tr = Row(t.Source == "!thread" ? "Faulting thread" : t.Source == ".trap" ? "At the trap frame" : "At the exception", CdbMore.ThreadWords(t, d, C.Src.Facts, false)); ((FrameworkElement)tr).Margin = new Thickness(0, 8, 0, 2); sp.Children.Add(tr);
+                    if (t.Frames.Count > 0) sp.Children.Add(CodeBox(string.Join("\n", t.Frames.Take(8))));
+                }
+                if (d.More.Thread != null) sp.Children.Add(Ui.Small("!analyze showed only the blue screen's own stack for this crash, so Hallow Doctor also asked for the faulting thread's stack."));
+            }
+            else if (!d.MoreRead && CdbMore.Commands(d) != null && C.St.CdbPath != null)
+                sp.Children.Add(Ui.Small("More from the debugger (the blamed module's version and date, the faulting thread's stack) comes with \"Read more details\" at the top."));
             var third = d.Loaded.Select(m => Modules.Classify(m.Name, m.Image, C.Src.Facts)).Where(m => !m.Windows).OrderByDescending(m => m.Risk).ThenBy(m => m.Image, StringComparer.OrdinalIgnoreCase).ToList();
             var tl = Ui.Label("THIRD-PARTY DRIVERS LOADED (" + third.Count + " of " + d.Loaded.Count + " modules)"); tl.Margin = new Thickness(0, 14, 0, 6); sp.Children.Add(tl);
             sp.Children.Add(ModChips(third));
@@ -491,7 +527,7 @@ namespace HallowDoctor
                 sp.Children.Add(Ui.Small("Drivers that were loaded earlier in this Windows session and unloaded before the crash - anti-cheat drivers come and go with games."));
             }
             var row = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var again = Ui.Ghost("Analyse again", "Analyse this dump again (e.g. after turning symbols on)", () => { var f = Cdb.CacheFile(d.DumpFile); try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
+            var again = Ui.Ghost("Analyse again", "Analyse this dump again (e.g. after turning symbols on)", () => { foreach (var f in new[] { Cdb.CacheFile(d.DumpFile), Cdb.MoreFile(d.DumpFile) }) try { if (!C.SnapMode && !Paths.TestMode && File.Exists(f)) File.Delete(f); } catch { } C.Analyse(d.DumpFile); });
             again.IsEnabled = !C.Busy && C.St.CdbPath != null; row.Children.Add(again);
             sp.Children.Add(row);
             return Ui.Card(sp);
@@ -540,7 +576,34 @@ namespace HallowDoctor
             if (p.UnloadedEvery.Count > 0) sp.Children.Add(SuspectCard("RECENTLY UNLOADED IN EVERY CRASH", "Loaded and unloaded again before each crash (typical for anti-cheat that starts with a game).", p.UnloadedEvery, false, 0));
             if (p.RecentInstalls.Count > 0) sp.Children.Add(SuspectCard("INSTALLED IN THE 2 WEEKS BEFORE THE FIRST CRASH", "From Windows' service install log (event 7045).", p.RecentInstalls, false, 0));
             if (p.Sometimes.Count > 0) sp.Children.Add(SuspectCard("LOADED IN SOME CRASHES ONLY (" + p.Sometimes.Count + ")", "Less likely to be the cause of every crash - but not ruled out.", p.Sometimes, !ShowAllSometimes, 5, () => { ShowAllSometimes = !ShowAllSometimes; Rebuild(); }, ShowAllSometimes));
+            if (p.Aged.Count > 0) sp.Children.Add(AgeCard(p));
             return Scroller(sp);
+        }
+        static Border OldChip() { return Chip("Old driver", "#FFB060", "#E0A030", 0x2A); }
+        // v1.3: driver age - third-party drivers seen in the crashes with their date on this PC, oldest first
+        UIElement AgeCard(PatternResult p)
+        {
+            var sp = new StackPanel(); sp.Children.Add(Ui.Label("DRIVER AGE (" + p.Aged.Count + (p.OldDrivers.Count > 0 ? ", " + p.OldDrivers.Count + " OLD" : "") + ")"));
+            var s = WrapMuted("Third-party drivers seen in the crashes, with their date on this PC (from the driver package Windows installed, else the file). Dated more than " + DriverAges.OldYears + " years ago = old: worth looking for a newer version."); s.Margin = new Thickness(0, -4, 0, 8); sp.Children.Add(s);
+            bool first = true;
+            foreach (var x in p.Aged.Take(ShowAllAges ? 100 : 8))
+            {
+                if (!first) sp.Children.Add(new Border { Height = 6 }); first = false;
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var left = new StackPanel();
+                var top = new WrapPanel();
+                var nm = T(x.Info.Image, 12.5, "Text", FontWeights.SemiBold); nm.FontFamily = new FontFamily("Cascadia Mono, Consolas"); top.Children.Add(nm);
+                top.Children.Add(T("  " + x.Info.Vendor + (x.Info.Category == "anticheat" && x.Info.Vendor.IndexOf("anti-cheat", StringComparison.OrdinalIgnoreCase) < 0 ? " (anti-cheat)" : ""), 12.5, "Muted", FontWeights.Normal));
+                left.Children.Add(top);
+                var w = WrapMuted(DriverAges.Words(x.Age, Fmt.Now) + (x.Age.From != null ? " · from the " + x.Age.From : "") + (x.Info.Category == "anticheat" ? " · anti-cheat: information only" : "")); w.Margin = new Thickness(0, 1, 12, 0); left.Children.Add(w);
+                g.Children.Add(left);
+                if (x.Old) { var oc = OldChip(); oc.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(oc, 1); g.Children.Add(oc); }
+                sp.Children.Add(g);
+            }
+            if (p.Aged.Count > 8) { var b = Ui.Ghost(ShowAllAges ? "Show fewer" : "Show all " + p.Aged.Count, null, () => { ShowAllAges = !ShowAllAges; Rebuild(); }); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 10, 0, 0); sp.Children.Add(b); }
+            return Ui.Card(sp);
         }
         UIElement SuspectCard(string title, string sub, List<Suspect> list, bool limit, int max) { return SuspectCard(title, sub, list, limit, max, null, false); }
         UIElement SuspectCard(string title, string sub, List<Suspect> list, bool limit, int max, Action toggle, bool expanded)
@@ -570,11 +633,14 @@ namespace HallowDoctor
             if (x.Unloaded > 0) facts.Add("recently unloaded in " + x.Unloaded + " of " + x.Of);
             if (x.Installed != null) facts.Add("installed " + Fmt.When(x.Installed.Time));
             if (x.Info.OnDisk == false) facts.Add("not on this PC any more");
+            if (x.Age != null && x.Age.Date.HasValue) facts.Add(DriverAges.Words(x.Age, Fmt.Now));   // v1.3
             var fl = WrapMuted(string.Join(" \u00B7 ", facts)); fl.Margin = new Thickness(0, 2, 12, 0); left.Children.Add(fl);
             if (about && x.Info.Risk >= 2 && x.Info.About != null) { var ab = Wrap(x.Info.About, "Text"); ab.FontSize = 12; ab.Margin = new Thickness(0, 4, 12, 0); left.Children.Add(ab); }
+            if (about && x.Info.Category == "anticheat") { var ac = Wrap("Information only: Hallow Doctor never removes, disables or touches anti-cheat or game files.", "Muted"); ac.FontSize = 12; ac.Margin = new Thickness(0, 4, 12, 0); left.Children.Add(ac); }
             g.Children.Add(left);
             var chips = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
             chips.Children.Add(RiskChip(x.Info));
+            if (x.Old) { var oc = OldChip(); oc.HorizontalAlignment = HorizontalAlignment.Right; oc.Margin = new Thickness(0, 4, 0, 0); chips.Children.Add(oc); }
             Grid.SetColumn(chips, 1); g.Children.Add(chips);
             return g;
         }
@@ -612,20 +678,34 @@ namespace HallowDoctor
 
             // disks
             var dk = new StackPanel(); dk.Children.Add(CardTitle("hard-drive", "Disks"));
-            bool firstDisk = true;
+            bool firstDisk = true; var matched = new List<SmartDisk>();
             foreach (var d in h.Disks)
             {
                 if (!firstDisk) dk.Children.Add(Line()); firstDisk = false;
+                var sm = SmartParse.For(d, C.St.Smart);   // v1.3: SATA SMART, if it was read
                 var top = new DockPanel();
-                var ch = d.Warning ? Chip("Check it", "#FFB060", "#E0A030", 0x2A) : Chip(d.Health == "Unknown" ? "Unknown" : "Healthy", d.Health == "Unknown" ? "#8F88A0" : "#6ED28C", d.Health == "Unknown" ? "#8F88A0" : "#6ED28C", 0x24);
+                var ch = d.Warning || (sm != null && sm.Warning) ? Chip("Check it", "#FFB060", "#E0A030", 0x2A) : Chip(d.Health == "Unknown" ? "Unknown" : "Healthy", d.Health == "Unknown" ? "#8F88A0" : "#6ED28C", d.Health == "Unknown" ? "#8F88A0" : "#6ED28C", 0x24);
                 DockPanel.SetDock(ch, Dock.Right); top.Children.Add(ch);
                 top.Children.Add(T(d.Model, 13, "Text", FontWeights.SemiBold));
                 dk.Children.Add(top);
                 dk.Children.Add(WrapMuted(d.Bus + (d.Media != null ? " " + d.Media : "") + " \u00B7 " + Fmt.Size(d.Size) + " \u00B7 from " + d.Source));
                 var w = Wrap(HealthParse.DiskWords(d), "Text"); w.Margin = new Thickness(0, 3, 0, 0); dk.Children.Add(w);
-                if (d.CountersNeedAdmin && d.Source == "Windows storage health") { var n = Ui.Small("Temperature and wear: Windows only lets administrators read these counters for this drive (run Hallow Doctor as administrator to see them)."); dk.Children.Add(n); }
+                if (sm != null) { matched.Add(sm); dk.Children.Add(SmartLine(sm, false)); }
+                else if (d.CountersNeedAdmin && d.Source == "Windows storage health") { var n = Ui.Small("Temperature and wear: Windows only lets administrators read these counters for this drive" + (IsSata(d) ? " - \"Read SATA SMART\" below reads its sector counters with one admin prompt." : " (run Hallow Doctor as administrator to see them).")); dk.Children.Add(n); }
             }
             if (h.Disks.Count == 0) dk.Children.Add(WrapMuted("Couldn't read the disks."));
+            // v1.3: SATA SMART - reallocated / pending / uncorrectable sectors, admin only, read by the helper when you click
+            var sr = C.St.Smart;
+            if (sr != null) foreach (var x in sr.Disks.Where(x => !matched.Contains(x))) { dk.Children.Add(Line()); dk.Children.Add(T(x.Model, 13, "Text", FontWeights.SemiBold)); dk.Children.Add(SmartLine(x, true)); }
+            if (h.Disks.Any(IsSata) || sr != null)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+                var rb = Ui.Btn(sr == null ? "Read SATA SMART..." : "Read SMART again", "One admin prompt: Hallow Doctor's helper reads the SATA drives' SMART counters (reallocated, pending, uncorrectable sectors). It only reads - nothing is sent to or changed on the drives.", C.ReadSmart);
+                rb.IsEnabled = !C.Busy; rb.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(rb, Dock.Left); row.Children.Add(rb);
+                var when = Muted(sr == null ? "Reallocated, pending and uncorrectable sectors - Windows only shows them to administrators." : "Read " + Fmt.When(ParseTime(sr.Read)) + (sr.Problem != null ? " - " + sr.Problem : "")); when.Margin = new Thickness(12, 0, 0, 0); when.TextWrapping = TextWrapping.Wrap; when.TextTrimming = TextTrimming.None;
+                row.Children.Add(when);
+                dk.Children.Add(row);
+            }
             sp.Children.Add(Ui.Card(dk));
 
             // hardware errors + reliability, side by side
@@ -633,9 +713,12 @@ namespace HallowDoctor
             if (f.Whea.Count == 0) whea.Children.Add(Note("circle-check", "#6ED28C", "None logged in the last " + C.S.DaysBack + " days."));
             else
             {
-                whea.Children.Add(Note(f.Whea.Any(x => x.Fatal) ? "circle-xmark" : "triangle-exclamation", f.Whea.Any(x => x.Fatal) ? "#E05A64" : "#FFB060", Fmt.Count(f.Whea.Count(x => x.Fatal), "fatal") + ", " + f.Whea.Count(x => !x.Fatal) + " corrected; last " + Fmt.When(f.Whea.Max(x => x.Time)) + "."));
-                foreach (var g in f.Whea.GroupBy(x => x.What).Take(4)) whea.Children.Add(WrapMuted(g.Count() + " x " + g.Key));
+                whea.Children.Add(Note(f.Whea.Any(x => x.Fatal) ? "circle-xmark" : "triangle-exclamation", f.Whea.Any(x => x.Fatal) ? "#E05A64" : "#FFB060", (f.Whea.Any(x => x.Fatal) ? f.Whea.Count(x => x.Fatal) + " fatal, " : "None fatal, ") + f.Whea.Count(x => !x.Fatal) + " corrected; last " + Fmt.When(f.Whea.Max(x => x.Time)) + "."));
+                // v1.3: decoded from each event's error record - which part, where, corrected or fatal
+                foreach (var g in f.Whea.GroupBy(x => x.Plain).OrderByDescending(k => k.Count()).Take(5)) { var gl = WrapMuted(g.Count() + " x " + g.Key); gl.Margin = new Thickness(26, 2, 0, 0); whea.Children.Add(gl); }
+                foreach (var line in WheaDecode.Summary(f.Whea)) { var sl = Wrap(line, "Text"); sl.Margin = new Thickness(26, 8, 0, 0); whea.Children.Add(sl); }
             }
+            bool wheaWide = f.Whea.Any(x => x.Decoded);
             var rel = new StackPanel(); rel.Children.Add(CardTitle("gauge", "Reliability Monitor"));
             if (h.Stability.HasValue)
             {
@@ -644,12 +727,16 @@ namespace HallowDoctor
                 rel.Children.Add(WrapMuted("Windows' own stability index (" + Fmt.When(h.StabilityTime) + "). Each crash pulls it down; it climbs back over crash-free days."));
             }
             else rel.Children.Add(WrapMuted("Not available (Windows only keeps it when its reliability data collection is on)."));
-            var two = new Grid { Margin = new Thickness(0, 0, 0, 0) };
-            two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
-            two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var c1 = Ui.Card(whea); var c2 = Ui.Card(rel); Grid.SetColumn(c2, 2); two.Children.Add(c1); two.Children.Add(c2);
-            sp.Children.Add(two);
+            if (wheaWide) { sp.Children.Add(Ui.Card(whea)); sp.Children.Add(Ui.Card(rel)); }   // v1.3: the decoded details get the full width
+            else
+            {
+                var two = new Grid { Margin = new Thickness(0, 0, 0, 0) };
+                two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+                two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var c1 = Ui.Card(whea); var c2 = Ui.Card(rel); Grid.SetColumn(c2, 2); two.Children.Add(c1); two.Children.Add(c2);
+                sp.Children.Add(two);
+            }
 
             // recent driver installs
             var dr = new StackPanel(); dr.Children.Add(CardTitle("puzzle-piece", "Kernel drivers installed in the last 30 days"));
@@ -667,6 +754,15 @@ namespace HallowDoctor
             if (recent.Count > 14) dr.Children.Add(Ui.Small("and " + (recent.Count - 14) + " more."));
             sp.Children.Add(Ui.Card(dr));
             return Scroller(sp);
+        }
+        static bool IsSata(DiskInfo d) { return d.Bus == "SATA" || d.Bus == "ATA"; }
+        static DateTime? ParseTime(string s) { DateTime t; return DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t : (DateTime?)null; }
+        UIElement SmartLine(SmartDisk s, bool loose)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            sp.Children.Add(Note(s.Warning ? "triangle-exclamation" : "circle-check", s.Warning ? "#FFB060" : "#6ED28C", "SMART: " + SmartParse.Words(s) + "."));
+            var adv = SmartParse.Advice(s); if (adv != null) { var a = Ui.Small(adv); a.Margin = new Thickness(26, 0, 0, 0); sp.Children.Add(a); }
+            return sp;
         }
         static UIElement CardTitle(string icon, string text)
         {
@@ -719,6 +815,7 @@ namespace HallowDoctor
                 case "analyse": C.AnalyseAll(); break;
                 case "memtest": C.ScheduleMemTest(this); break;
                 case "open-uninstall": C.OpenInUninstall(); break;
+                case "copy-memory": C.CopyMemoryDump(this); break;   // v1.3: asks first
                 case "verifier-text": case "get-cdb": if (!OpenSteps.Remove(s.Id)) OpenSteps.Add(s.Id); Rebuild(); break;   // text only - never runs anything
             }
         }
@@ -785,7 +882,7 @@ namespace HallowDoctor
 
             var about = new StackPanel();
             about.Children.Add(Ui.Label("ABOUT"));
-            about.Children.Add(Wrap("Hallow Doctor " + Program.Version + " - a crash and PC-health checkup in plain words. It reads; it never changes drivers, services, the registry or BIOS settings. The only admin action is copying crash dumps, when you click. Other Hallow apps only see counts.", "Text"));
+            about.Children.Add(Wrap("Hallow Doctor " + Program.Version + " - a crash and PC-health checkup in plain words. It reads; it never changes drivers, services, the registry or BIOS settings. It asks for admin only when you click: to copy crash dumps (or the memory dump) and to read SATA SMART. Other Hallow apps only see counts.", "Text"));
             var ub = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             var upd = C.HasUpdate ? Ui.Btn("Update now", null, () => C.InstallUpdate(this)) : Ui.Ghost("Check for updates", null, () => C.CheckForUpdate(true));
             upd.Margin = new Thickness(0, 0, 8, 0); ub.Children.Add(upd);
@@ -803,7 +900,7 @@ namespace HallowDoctor
             "Crashes and unexpected shutdowns: Windows' event log (System, and Application when app crashes are on), read only. The background watcher reads the same log.",
             "Dump analysis: Microsoft's Debugging Tools for Windows (cdb.exe), if you installed it. Symbols: Microsoft's public symbol server (msdl.microsoft.com), only when symbol download is on.",
             "Health: Windows Management Instrumentation (BIOS, RAM, disks, Reliability Monitor), Windows Memory Diagnostic and Windows' hardware error (WHEA) events.",
-            "Copying dumps: one Windows admin prompt for Hallow Doctor's own helper, only when you click.",
+            "Copying dumps (or the memory dump) and reading SATA SMART: one Windows admin prompt for Hallow Doctor's own helper, only when you click.",
             "Updates: GitHub releases, checked with SHA-256 before installing.",
             "Icons: Font Awesome Free (CC BY 4.0, licence in FontAwesome-LICENSE.txt)." };
         static UIElement Bullet(string text)

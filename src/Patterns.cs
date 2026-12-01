@@ -15,7 +15,11 @@ namespace HallowDoctor
     public class Suspect
     {
         public ModInfo Info; public int Loaded, Unloaded, OnStack, Of; public bool Faulting; public DriverInstall Installed; public int Score;
-        public string Label { get { return Info.Vendor + " (" + Info.Image + ")"; } }
+        public DriverAge Age;   // v1.3: the driver's date / version on this PC (driver package or file), for drivers seen in crashes
+        public bool Old { get { return DriverAges.IsOld(Age, Fmt.Now); } }
+        public bool SeenInCrash { get { return Loaded + Unloaded + OnStack > 0; } }
+        // v1.3: anti-cheat is named as anti-cheat even when the vendor's name doesn't say so
+        public string Label { get { return Info.Vendor + (Info.Category == "anticheat" && Info.Vendor.IndexOf("anti-cheat", StringComparison.OrdinalIgnoreCase) < 0 ? " anti-cheat" : "") + " (" + Info.Image + ")"; } }
     }
     public class Verdict
     {
@@ -29,6 +33,9 @@ namespace HallowDoctor
         public int WindowsOwnFaults, DistinctPlaces, MemoryKind; public List<string> Codes = new List<string>(); public List<string> Places = new List<string>();
         public Verdict Top { get { return Verdicts.FirstOrDefault(); } }
         public Comparison Latest;   // v1.2: the newest crash next to the earlier ones
+        // v1.3: third-party drivers seen in crashes (loaded, unloaded or on the stack) with their date on this PC, oldest first
+        public List<Suspect> Aged = new List<Suspect>();
+        public List<Suspect> OldDrivers { get { return Aged.Where(s => s.Old).ToList(); } }
         // the drivers worth acting on, most likely first
         public List<Suspect> TopSuspects(int n)
         {
@@ -61,7 +68,7 @@ namespace HallowDoctor
                 foreach (var u in d.Unloaded) { var s = get(u, u); if (s.Info.Windows || here.Contains(s.Info.Key)) continue; if (gone.Add(s.Info.Key)) s.Unloaded++; }
                 // the stack and the faulting module
                 var onStack = new HashSet<string>();
-                foreach (var frame in d.StackTop)
+                foreach (var frame in d.StackTop.Concat(CdbMore.Frames(d)))   // v1.3: + the faulting thread's own stack / the saved context's
                 {
                     var mod = FrameModule(frame); if (mod == null) continue;
                     var lm = d.Loaded.FirstOrDefault(x => x.Name.Equals(mod, StringComparison.OrdinalIgnoreCase));
@@ -102,6 +109,15 @@ namespace HallowDoctor
             r.UnloadedEvery = order(all.Values.Where(s => n > 0 && s.Unloaded == n && s.Loaded == 0));
             r.Stack = order(all.Values.Where(s => s.OnStack > 0));
             r.RecentInstalls = order(r.RecentInstalls);
+            // v1.3: driver age - only for third-party drivers seen in a crash and still on this PC (read only: driver package / file)
+            var ages = facts as IDriverAge;
+            if (ages != null)
+                foreach (var s in all.Values.Where(x => x.SeenInCrash && !x.Info.Windows && x.Info.OnDisk == true))
+                {
+                    try { s.Age = ages.Age(s.Info.Image); } catch { s.Age = null; }
+                    if (s.Age != null && (s.Age.Date.HasValue || s.Age.Version != null)) r.Aged.Add(s);
+                }
+            r.Aged = r.Aged.OrderBy(s => s.Age.Date ?? DateTime.MaxValue).ThenBy(s => s.Info.Image, StringComparer.OrdinalIgnoreCase).ToList();
             r.Verdicts = Verdicts(r, ok, f, n);
             // v1.2: the newest crash compared with the earlier ones - one sentence added to the top verdict
             var newest = CrashCompare.Newest(f);
@@ -145,6 +161,8 @@ namespace HallowDoctor
             else if (corrected > 0)
                 v.Add(new Verdict { Kind = "hardware", Confidence = corrected >= 10 ? "Possible" : "Weak hint", Title = "Corrected hardware errors were logged",
                     Body = "Windows logged " + Fmt.Count(corrected, "corrected hardware error") + " (WHEA). Windows fixed them, but " + (corrected >= 10 ? "this many" : "they") + " can point at an unstable setting or part (overclock / undervolt, EXPO/XMP, heat)." });
+            // v1.3: where the hardware said the errors were (decoded WHEA records)
+            var hw = v.FirstOrDefault(x => x.Kind == "hardware"); if (hw != null) foreach (var line in WheaDecode.Summary(f.Whea)) hw.Body += " " + line;
 
             // 2. the same third-party driver on the stack
             var stack = r.Stack.Where(s => s.OnStack >= 1).ToList();

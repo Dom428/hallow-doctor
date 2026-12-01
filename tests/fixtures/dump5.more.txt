@@ -1,0 +1,83 @@
+
+Microsoft (R) Windows Debugger Version 10.0.28000.2526 AMD64
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+
+Loading Dump File [C:\Users\<user>\AppData\Local\HallowDoctor\dumps\032026-10204-01.dmp]
+Mini Kernel Dump File: Only registers and stack trace are available
+
+Windows 10 Kernel Version 26100 MP (16 procs) Free x64
+Debug session time: Fri Mar 20 23:12:41.118 2026 (UTC + 1:00)
+System Uptime: 0 days 3:41:07.512
+Loading Kernel Symbols
+...............................................................
+For analysis of this file, run !analyze -v
+6: kd> cdb: Reading initial command '.echo HALLOW_LMVM_BEGIN; lmvm tlink; .echo HALLOW_LMVM_END; .echo HALLOW_THREAD_BEGIN; !thread; .echo HALLOW_THREAD_END; .echo HALLOW_CXR_BEGIN; .cxr 0xfffffe04dcd36820; kn 20; .cxr; .echo HALLOW_CXR_END; q'
+HALLOW_LMVM_BEGIN
+Browse full module list
+start             end                 module name
+fffff803`4b200000 fffff803`4b231000   tlink      (deferred)
+    Image path: \SystemRoot\System32\drivers\tlink.sys
+    Image name: tlink.sys
+    Browse all global symbols  functions  data  Symbol Reload
+    Timestamp:        Tue Nov 30 14:02:11 2021 (61A6201B)
+    CheckSum:         00031F0A
+    ImageSize:        00031000
+    File version:     0.14.1.0
+    Product version:  0.14.1.0
+    File flags:       0 (Mask 3F)
+    File OS:          40004 NT Win32
+    File type:        3.6 Driver
+    File date:        00000000.00000000
+    Translations:     0409.04b0
+    Information from resource tables:
+        CompanyName:      TunnelLink Networks
+        ProductName:      TunnelLink VPN
+        InternalName:     tlink.sys
+        OriginalFilename: tlink.sys
+        ProductVersion:   0.14.1.0
+        FileVersion:      0.14.1.0
+        FileDescription:  TunnelLink virtual adapter
+        LegalCopyright:   Copyright (c) TunnelLink Networks
+HALLOW_LMVM_END
+HALLOW_THREAD_BEGIN
+THREAD ffffc58e2d3b9080  Cid 1b2c.2e44  Teb: 000000c1d6a4f000 Win32Thread: 0000000000000000 RUNNING on processor 6
+Not impersonating
+DeviceMap                 ffff9d0c41a2e6f0
+Owning Process            ffffc58e2a41d0c0       Image:         chatapp.exe
+Attached Process          N/A            Image:         N/A
+Wait Start TickCount      1934411        Ticks: 0
+Context Switch Count      18233          IdealProcessor: 6
+UserTime                  00:00:01.218
+KernelTime                00:00:02.843
+Win32 Start Address 0x00007ff6a1c21a40
+Stack Init ffffe40c5d6a7c70 Current ffffe40c5d6a6f40
+Base ffffe40c5d6a8000 Limit ffffe40c5d6a2000 Call 0000000000000000
+Priority 10  BasePriority 8  IoPriority 2  PagePriority 5
+Child-SP          RetAddr               : Args to Child                                                           : Call Site
+ffffe40c`5d6a6eb8 fffff803`47e2b4a9     : 00000000`0000003b 00000000`c0000005 fffff803`4b21a2b0 fffffe04`dcd36820 : nt!KeBugCheckEx
+ffffe40c`5d6a6ec0 fffff803`47e2a8fc     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiBugCheckDispatch+0x69
+ffffe40c`5d6a7000 fffff803`47c1b0ff     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiSystemServiceHandler+0x7c
+ffffe40c`5d6a7040 fffff803`47b2a1c6     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!RtlpExecuteHandlerForException+0xf
+ffffe40c`5d6a7070 fffff803`47b29d14     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!RtlDispatchException+0x2d6
+ffffe40c`5d6a77e0 fffff803`47e2bc3c     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiDispatchException+0x1b4
+
+HALLOW_THREAD_END
+HALLOW_CXR_BEGIN
+rax=0000000000000000 rbx=ffffc58e2f8a1010 rcx=0000000000000000
+rdx=ffffc58e2f8a1060 rsi=0000000000000001 rdi=ffffc58e2f8a1010
+rip=fffff8034b21a2b0 rsp=fffffe04dcd36f60 rbp=fffffe04dcd37060
+iopl=0         nv up ei pl zr na po nc
+cs=0010  ss=0018  ds=002b  es=002b  fs=0053  gs=002b             efl=00050246
+tlink+0x1a2b0:
+fffff803`4b21a2b0 488b4108        mov     rax,qword ptr [rcx+8] ds:002b:00000000`00000008=????????????????
+ # Child-SP          RetAddr               Call Site
+00 fffffe04`dcd36f60 fffff803`4b2194e2     tlink+0x1a2b0
+01 fffffe04`dcd36fa0 fffff803`4c3a1b20     tlink+0x194e2
+02 fffffe04`dcd37000 fffff803`4c3a0d1f     NETIO!ProcessCallout+0x660
+03 fffffe04`dcd37180 fffff803`4c39f4d5     NETIO!ArbitrateAndEnforce+0x71f
+04 fffffe04`dcd372b0 fffff803`4c5a3b1e     NETIO!KfdClassify+0x3a5
+05 fffffe04`dcd37690 fffff803`4c5a28e9     tcpip!WfpAleClassify+0x52
+Resetting default scope
+HALLOW_CXR_END
+quit:

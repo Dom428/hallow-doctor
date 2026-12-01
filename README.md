@@ -7,6 +7,39 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.3
+
+- **More from cdb**: after `!analyze -v`, a second, smaller read-only pass per dump: `lmvm <blamed module>` (its version, build
+  date and company - "pshield.sys: from PacketShield Software, version 4.12.0.3, built 2 Jun 2025"; a reproducible-build hash is
+  said to be one, not shown as a date), and when `!analyze` only showed the blue screen's own stack (`KeBugCheckEx` on top, no
+  `.cxr` / `.trap`): `!thread` (the faulting thread's own stack, process and processor) and `.cxr` / `.trap` + `kn` on the saved
+  context `!analyze` names (or that 0x7E / 0x3B / 0x8E carry in their parameters). Module names and addresses are checked before
+  they go on cdb's command line. Third-party code found there counts as "on the stack" for the pattern finder. Cached as
+  `analysis\<dump>.more.txt`; dumps analysed by 1.2 get it with *Read more details* on the Dumps page. Shown on the dump's details
+  ("More from the debugger") and in the report.
+- **Driver age**: third-party drivers seen in the crashes (loaded, unloaded or on the stack, still on this PC) get their date and
+  version - the driver package's own `DriverVer` from the DriverStore (the date Device Manager shows), else the file's version and
+  date. Dated more than 3 years ago = **Old driver** (a chip on Patterns, a *Driver age* card, a "look for newer versions" step,
+  a table in the report). Read only.
+- **Anti-cheat is named as anti-cheat and is information only**: no "remove or update" step and no *Open in Hallow Uninstall* for
+  it - Hallow Doctor never removes, disables or touches anti-cheat or game files (it's still left out of Driver Verifier).
+- **WHEA details**: each WHEA-Logger event's raw error record (UEFI CPER) is decoded: processor core (APIC id) and the kind of
+  error (cache / TLB / bus / internal), memory module / bank and the kind (single-bit ECC ...), PCI Express device (bus / device /
+  function, vendor, "graphics card" / "NVMe drive" / root port), and corrected vs fatal from the record itself. Events without a
+  record fall back to their named fields (ApicId, MCABank, Bus / VendorID). The Health page, the hardware verdict, the step and
+  the report say it in plain words ("All the processor errors came from one core (APIC id 6) ... an undervolt / Curve Optimizer
+  value, PBO or a CPU overclock").
+- **SATA SMART** (opt-in, admin): *Read SATA SMART...* on the Health page starts the elevated helper with its **second task**,
+  `read-sata-smart` (one UAC prompt, only when you click): reallocated, pending and uncorrectable sectors, reported uncorrectable
+  and cable (CRC) errors, temperature and power-on hours from WMI `root\wmi` `MSStorageDriver_FailurePredictData` / `...Status`.
+  It only reads. Kept in `%LOCALAPPDATA%\HallowDoctor\smart.json` (model names and counters only); a drive with bad sectors gets a
+  "back up" step.
+- **Kernel / full memory dump**: when no small dumps are copied and `C:\Windows\MEMORY.DMP` exists, the Dumps page (and Next
+  steps) offer to copy it, with its size, the free space it needs and a warning that it holds everything that was in memory (keep
+  it on this PC, never share it). It is copied only after you click and confirm - the helper's **third task**, `copy-memory-dump`
+  (needs its size + 1 GB free; named `MEMORY-<yyMMdd-HHmm>.dmp`) - then analysed like the others.
+- No new settings; settings files, pipe commands and status.json fields are unchanged.
+
 ## New in 1.2.2: full version numbers
 
 Update prompts show the full version number (e.g. v1.4.1).
@@ -101,12 +134,16 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
 | Copying `C:\Windows\Minidump\*.dmp` | **yes - one UAC prompt, only when you click** | the folder is readable by administrators only |
 | Running cdb on the copies | no | they're in your own folder |
 | BIOS, RAM, disk health, NVMe health log, stability index | no | WMI / a query-only disk handle |
+| SATA SMART (reallocated / pending / uncorrectable sectors, 1.3) | **yes - one UAC prompt, only when you click** *Read SATA SMART* | `MSStorageDriver_FailurePredictData` is readable by administrators only; the helper's second task |
+| Copying `C:\Windows\MEMORY.DMP` (1.3) | **yes - one UAC prompt, only when you click and confirm** | admin-only like the minidumps; offered only when there are no small dumps; the helper's third task |
 | `MSFT_StorageReliabilityCounter` (SATA temperature / wear) | yes | Windows only lets administrators read it; Hallow Doctor shows "needs admin" instead of asking (run it as administrator to see them) |
 | Windows Memory Diagnostic | Windows asks | it's Windows' own `mdsched.exe`; you then choose "restart now" or "next time" |
 
 **The elevated helper** (`HallowDoctor.exe --helper <plan.json> <sha256>`, started with `runas`): it accepts a task list only from
-`%LOCALAPPDATA%\HallowDoctor\plans`, only if its SHA-256 matches the hash on its command line, and knows exactly one task,
-`copy-minidumps`. It works out both folders itself (the list can't redirect them), copies only `*.dmp` files directly inside
+`%LOCALAPPDATA%\HallowDoctor\plans`, only if its SHA-256 matches the hash on its command line, and knows exactly three tasks
+(each plan holds the one you clicked): `copy-minidumps`, since 1.3 `read-sata-smart` (reads SMART tables, writes nothing but its
+result) and `copy-memory-dump` (`%WINDIR%\MEMORY.DMP` only, the same junction / overwrite / `.part` rules, refused without its size
++ 1 GB free). For `copy-minidumps`: It works out both folders itself (the list can't redirect them), copies only `*.dmp` files directly inside
 `%WINDIR%\Minidump` with plain names (no subfolders, no links), refuses a destination that's a junction, never overwrites a
 different file, deletes nothing (only its own unfinished `.part`), and writes `<plan>.result.json`. The app removes the plan and
 result afterwards. If Hallow Doctor already runs as administrator, it copies directly without the helper. Over-the-shoulder
@@ -141,16 +178,19 @@ Hallow Uninstall* looks for `%LOCALAPPDATA%\Programs\Hallow Uninstall\HallowUnin
 
 ## Honest limits
 
-- **It's not WinDbg.** It runs `!analyze -v` and `lm n` and reads what they print. No pool / memory inspection, no `!thread`, no
-  `.cxr` walks, no driver-verifier triage, no full or kernel memory dumps (only small minidumps from `C:\Windows\Minidump`).
+- **It's not WinDbg.** It runs `!analyze -v` and `lm n`, then (1.3) `lmvm`, `!thread` and one `.cxr` / `.trap` + `kn`, and reads
+  what they print. No pool / memory inspection, no walking every thread, no driver-verifier triage. A kernel / full memory dump is
+  only offered when there are no small dumps; a minidump often lacks the blamed module's version resource ("maker not in the dump").
+- **Driver age** is the date the maker put on the driver package (or the file's date); some makers re-date old code, so a recent date
+  doesn't prove new code. WHEA's APIC id is the processor's own numbering, not always Task Manager's CPU number.
   `!analyze`'s "faulting module" is where the crash was *noticed*, which for memory corruption is usually not the culprit.
 - **Verdicts are patterns, not proof.** "Loaded in every crash" is true of dozens of drivers on most PCs; the risk categories order
   them by how often that *kind* of driver causes trouble, not by evidence against that specific driver. Two or three crashes are a
   small sample.
 - **RAM rated speed** comes from part-number patterns of common brands; other sticks show "can't tell". Windows Memory Diagnostic is
   a basic test - Hallow Doctor says so.
-- **SATA / USB disk temperature and wear** need admin (reliability counters); NVMe's own log doesn't. SMART attributes of SATA
-  drives (reallocated sectors etc.) aren't read.
+- **SATA / USB disk temperature and wear** need admin (reliability counters); NVMe's own log doesn't. SATA SMART is read only when
+  you click (admin); USB drives usually don't pass SMART through. Matching a SMART entry to its disk is by model name.
 - **cdb** must be installed by you (Windows SDK > Debugging Tools for Windows). The Store's WinDbg app has no usable `cdb.exe` path.
   With symbol download on, cdb contacts Microsoft's symbol server the first time.
 - **Event log retention**: if Windows was reinstalled or the System log was cleared / wrapped, older crashes are gone.
@@ -174,7 +214,11 @@ health parsers, next steps, report scrubbing, the helper protocol (test mode, fa
 refused), pipe / status (counts only), and since 1.2 the watcher (made-up events through a fake source: starting point, settling,
 sign-in calm, full-screen game, one notice, WER's late 1001 folded in, "1 more since"; the sign-in entry is a file in the test
 folder, never the registry), the comparison (fixtures and made-up dumps: same / new code, same driver on the stack again, new
-drivers, marks), streaks, before / after marks, 1.1 settings files and SID scrubbing. The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+drivers, marks), streaks, before / after marks, 1.1 settings files and SID scrubbing, and since 1.3 the second cdb pass (made-up
+`lmvm` / `!thread` / `.cxr` + `kn` output in `tests\fixtures\dump5.more.txt`, the bugcheck-stack check, unsafe module names refused),
+driver age (INF DriverVer, old drivers, anti-cheat information only), WHEA records built byte by byte in CPER layout (processor /
+memory / PCIe, fatal vs corrected, named-field fallback, broken records), SATA SMART through the helper (made-up drives from a
+file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMORY.DMP` in the test folder). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

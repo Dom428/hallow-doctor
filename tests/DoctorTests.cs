@@ -55,6 +55,11 @@ namespace HallowDoctor.Tests
                 Watching();
                 Comparing();
                 BeforeAfterAndSettings();
+                MoreFromCdb();
+                DriverAge();
+                WheaDetails();
+                SataSmart();
+                MemoryDump();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -578,6 +583,171 @@ namespace HallowDoctor.Tests
             var sc = new ScrubContext { UserName = "alice", MachineName = "ALICE-DESKTOP", UserProfile = @"C:\Users\alice" };
             var sid = Report.Scrub("owner S-1-5-21-1111111111-2222222222-3333333333-1001, cloud S-1-12-1-111-222-333-444, system S-1-5-18", sc);
             Ok(!sid.Contains("1111111111") && !sid.Contains("S-1-12-1-111") && sid.Contains("<sid>") && sid.Contains("S-1-5-18"), "scrub: account SIDs out (well-known ones like S-1-5-18 kept)");
+        }
+
+        // ================================================================ v1.3: more from cdb (lmvm, !thread, .cxr) - made-up output in cdb's layout
+        const string BugStack = "BUGCHECK_CODE:  3b\nBUGCHECK_P1: c0000005\nBUGCHECK_P2: fffff8034b21a2b0\nBUGCHECK_P3: fffffe04dcd36820\nBUGCHECK_P4: 0\nMODULE_NAME: tlink\nIMAGE_NAME:  tlink.sys\nSYMBOL_NAME:  tlink+1a2b0\n\nSTACK_TEXT:  \n" +
+            "ffffe40c`5d6a6eb8 fffff803`47e2b4a9 : 00000000`0000003b : nt!KeBugCheckEx\nffffe40c`5d6a6ec0 fffff803`47e2a8fc : 0 : nt!KiBugCheckDispatch+0x69\nffffe40c`5d6a7000 fffff803`47c1b0ff : 0 : nt!KiSystemServiceHandler+0x7c\n\nSTACK_COMMAND: kb\n\n" +
+            "HALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff803`4b200000 fffff803`4b231000   tlink tlink.sys\nHALLOW_LM_END\n";
+        static void MoreFromCdb()
+        {
+            Fmt.Now = Demo.Today;
+            var a = CdbParse.Parse(BugStack, "e.dmp");
+            Ok(a.Ok && a.BugcheckStack && a.ContextCmd == ".cxr 0xfffffe04dcd36820", "!analyze showed only the bugcheck's stack (KeBugCheckEx, STACK_COMMAND kb) -> context from 0x3B's 3rd parameter: " + a.ContextCmd);
+            var cmds = CdbMore.Commands(a);
+            Ok(cmds != null && cmds.Contains("lmvm tlink") && cmds.Contains("!thread") && cmds.Contains(".cxr 0xfffffe04dcd36820; kn 20; .cxr") && cmds.EndsWith("q") && !cmds.Contains("\""), "second pass: lmvm of the blamed module, !thread, .cxr + kn, then quit: " + cmds);
+            var d4 = FixtureDumps()[3];
+            Ok(!d4.BugcheckStack && d4.ContextCmd == ".cxr 0xffffb0090052e6d0" && CdbMore.Commands(d4) == ".echo HALLOW_LMVM_BEGIN; lmvm nt; .echo HALLOW_LMVM_END; q", "!analyze already used the context (.cxr in STACK_COMMAND): only lmvm, no !thread");
+            var evil = CdbParse.Parse("BUGCHECK_CODE:  d1\nMODULE_NAME: x;.shell del\n", "f.dmp");
+            Ok(CdbMore.Commands(evil) == null, "a module name that isn't a plain name never reaches cdb's command line");
+            Ok(Cdb.Arguments("a.dmp", "srv*x", cmds).Contains("-c \"" + cmds + "\"") && Cdb.Commands.Contains("!analyze -v"), "the first pass is unchanged; the second has its own command list");
+
+            var more = CdbMore.Parse(Fx("dump5.more.txt")); a.More = more;
+            Ok(more != null && more.Module != null && more.Module.Image == "tlink.sys" && more.Module.FileVersion == "0.14.1.0" && more.Module.Company == "TunnelLink Networks" && more.Module.Built == new DateTime(2021, 11, 30, 14, 2, 11), "lmvm: image, version, company, build date");
+            Ok(more.Thread != null && more.Thread.Processor == 6 && more.Thread.Process == "chatapp.exe" && more.Thread.Frames.Count == 6 && more.Thread.Frames[0] == "nt!KeBugCheckEx", "!thread: processor, process, the thread's stack");
+            Ok(more.Context != null && more.Context.Source == ".cxr" && more.Context.Frames.Count == 6 && more.Context.Frames[0] == "tlink+0x1a2b0" && more.Context.Frames[2] == "NETIO!ProcessCallout+0x660", "kn after .cxr: the faulting code's own stack");
+            var words = CdbMore.Words(a, new Facts());
+            Ok(words.Count == 3 && words[0].Contains("tlink.sys: from TunnelLink Networks, version 0.14.1.0, built 30 Nov 2021") && words[1].StartsWith("At the saved exception context") && words[1].Contains("third-party code on it - tlink.sys (TunnelLink VPN)") && words[2].Contains("only Windows' own code"), "in plain words: " + string.Join(" | ", words));
+            var rep = CdbMore.Lmvm("start             end                 module name\nfffff800`00000000 fffff800`00100000   nt         (pdb symbols)\n    Image name: ntkrnlmp.exe\n    Timestamp:        1A2B3C4D (This is a reproducible build file hash, not a timestamp)\n");
+            Ok(rep != null && rep.Reproducible && !rep.Built.HasValue && CdbMore.ModuleWords(rep, null).Contains("no build date"), "a reproducible-build hash is not shown as a date");
+            Ok(CdbMore.Parse("") == null && CdbMore.Parse("nothing useful here") == null, "empty / unrelated output: nothing");
+            // the pattern finder sees third-party code on the saved context's stack
+            var p = PatternFinder.Find(new List<DumpAnalysis> { a }, new Findings(), new Facts());
+            Ok(p.Stack.Any(s => s.Info.Image == "tlink.sys"), "the pattern finder counts tlink.sys on the stack (from the second pass)");
+            // the controller loads the second pass's cached output next to the first
+            Directory.CreateDirectory(Paths.Dumps); Directory.CreateDirectory(Paths.Analysis);
+            var dn = "032026-10204-01.dmp"; File.WriteAllText(Path.Combine(Paths.Dumps, dn), "PAGEDU64 fake");
+            File.WriteAllText(Cdb.CacheFile(dn), BugStack);
+            var ld = Controller.LoadDumps(); var la = ld.Item2.First(x => x.DumpFile == dn);
+            Ok(!la.MoreRead && la.More == null && new State { Dumps = ld.Item2, DumpFiles = ld.Item1 }.MissingMore == 1, "analysed before 1.3: \"Read more details\" offered");
+            File.WriteAllText(Cdb.MoreFile(dn), Fx("dump5.more.txt"));
+            la = Controller.LoadDumps().Item2.First(x => x.DumpFile == dn);
+            Ok(la.MoreRead && la.More != null && la.More.Module.Company == "TunnelLink Networks", "the cached second pass is loaded");
+            var st = new State { Dumps = new List<DumpAnalysis> { la }, DumpFiles = new List<string> { dn } }; st.P = PatternFinder.Find(st.Dumps, st.F, new Facts());
+            var r = Report.Build(st, NextSteps.Build(st), "Windows 11", ScrubContext.Current(), new Facts());
+            Ok(r.Contains("Blamed module tlink.sys: from TunnelLink Networks") && r.Contains("(.cxr)") && r.Contains("tlink+0x1a2b0") && r.Contains("The faulting thread's own stack"), "report: more from the debugger");
+            foreach (var f in new[] { Path.Combine(Paths.Dumps, dn), Cdb.CacheFile(dn), Cdb.MoreFile(dn) }) File.Delete(f);
+        }
+
+        // ================================================================ v1.3: driver age + anti-cheat as information only
+        static void DriverAge()
+        {
+            Fmt.Now = Demo.Today;
+            var inf = DriverAges.FromInf("[Version]\r\nSignature=\"$WINDOWS NT$\"\r\nClass=Net\r\nDriverVer = 08/14/2019,2.2.0.0\r\n");
+            Ok(inf != null && inf.Date == new DateTime(2019, 8, 14) && inf.Version == "2.2.0.0" && inf.From == "driver package", "INF DriverVer -> date and version (month/day/year)");
+            Ok(DriverAges.FromInf("DriverVer=13/40/2019") == null && DriverAges.FromInf("no version") == null, "a broken DriverVer is ignored");
+            Ok(DriverAges.IsOld(inf, Fmt.Now) && !DriverAges.IsOld(new DriverAge { Date = new DateTime(2025, 1, 1) }, Fmt.Now) && !DriverAges.IsOld(null, Fmt.Now), "older than " + DriverAges.OldYears + " years = old");
+            var facts = new FakeFileFacts().Add("pshield.sys", "PacketShield", null).Add("psdivert.sys", "PacketShield", null).Add("tlink.sys", "TunnelLink", null).Add("grail.sys", "GuardRail", null)
+                .Dated("psdivert.sys", new DateTime(2019, 8, 14), "2.2.0.0").Dated("pshield.sys", new DateTime(2025, 6, 2), "4.12.0.3").Dated("grail.sys", new DateTime(2018, 1, 5), "1.0.0.0");
+            var s = FixtureState(); s.P = PatternFinder.Find(s.Dumps, s.F, facts);
+            Ok(s.P.Aged.Count == 3 && s.P.Aged[0].Info.Image == "grail.sys" && s.P.OldDrivers.Count == 2 && s.P.OldDrivers.Any(x => x.Info.Image == "psdivert.sys"), "drivers seen in crashes get their date, oldest first; 2 are old (" + string.Join(", ", s.P.Aged.Select(x => x.Info.Image)) + ")");
+            Ok(!s.P.Aged.Any(x => x.Info.Image.StartsWith("vbxhv")) && !s.P.Aged.Any(x => x.Info.Windows), "only third-party drivers still on this PC");
+            var steps = NextSteps.Build(s);
+            var gs = new State { F = new Findings(), UninstallInstalled = true, Dumps = new List<DumpAnalysis> { CdbParse.Parse("BUGCHECK_CODE:  d1\nMODULE_NAME: grail\nIMAGE_NAME:  grail.sys\nSYMBOL_NAME:  grail+1234\n\nSTACK_TEXT:  \nffff`0001 ffff`0002 : 0 : grail+0x1234\n\nHALLOW_LM_BEGIN\nfffff800`00000000 fffff800`00100000   nt ntkrnlmp.exe\nfffff800`00200000 fffff800`00300000   grail grail.sys\nHALLOW_LM_END\n", "g.dmp") } };
+            gs.DumpFiles = new List<string> { "g.dmp" }; gs.P = PatternFinder.Find(gs.Dumps, gs.F, facts);
+            var ac = NextSteps.Build(gs).FirstOrDefault(x => x.Id == "drv-grail");
+            Ok(ac != null && ac.Title.StartsWith("Anti-cheat: ") && ac.Title.Contains("information only") && ac.Action == null && ac.Body.Contains("never removes, disables or touches anti-cheat or game files"), "anti-cheat: named as anti-cheat, information only, no remove / uninstall button");
+            Ok(!steps.Any(x => x.Title.StartsWith("Remove or update") && x.Title.Contains("GuardRail")), "never \"remove or update\" for anti-cheat");
+            var old = steps.FirstOrDefault(x => x.Id == "old-drivers");
+            Ok(old != null && old.Body.Contains("psdivert.sys") && !old.Body.Contains("grail.sys"), "old drivers step (anti-cheat left out): " + (old == null ? "-" : old.Title));
+            Ok(NextSteps.VerifierFor(s.P).IndexOf("grail", StringComparison.OrdinalIgnoreCase) < 0, "Driver Verifier text still leaves anti-cheat out");
+            var rep = Report.Build(s, steps, "Windows 11", ScrubContext.Current());
+            Ok(rep.Contains("### Driver age") && rep.Contains("| psdivert.sys |") && rep.Contains("14 Aug 2019") && rep.Contains("Information only - Hallow Doctor never removes, disables or touches anti-cheat"), "report: driver age table, anti-cheat as information only");
+            Ok(PatternFinder.Find(s.Dumps, s.F, new Facts()).Aged.Count == 0, "without dates (a file reader that can't tell): no driver age, nothing breaks");
+        }
+
+        // ================================================================ v1.3: WHEA error records (made-up, in CPER layout)
+        static string Whea(int id, int level, string utc, byte[] rec, string extra) { return Ev("Microsoft-Windows-WHEA-Logger", id, level, utc, "<EventData><Data Name='ErrorSource'>1</Data>" + (extra ?? "") + (rec != null ? "<Data Name='Length'>" + rec.Length + "</Data><Data Name='RawData'>" + WheaRecord.ToHex(rec) + "</Data>" : "") + "</EventData>"); }
+        static void WheaDetails()
+        {
+            var x = "<Events>" + Whea(19, 3, "2026-03-12T19:03:00Z", WheaRecord.Processor(2, 6, 1, 2), null) + Whea(19, 3, "2026-03-17T20:40:00Z", WheaRecord.Processor(2, 6, 1, 2), null) +
+                Whea(18, 2, "2026-03-18T20:40:00Z", WheaRecord.Processor(1, 6, 8, 0), null) +
+                Whea(17, 3, "2026-03-19T20:40:00Z", WheaRecord.PcieDevice(2, 0x10DE, 0x2704, 0x03, 0x00, 1, 0, 0, 0), null) +
+                Whea(47, 3, "2026-03-20T20:40:00Z", WheaRecord.Memory(2, 2, 1, 2), null) +
+                Whea(19, 3, "2026-03-21T20:40:00Z", null, "<Data Name='ApicId'>0xa</Data><Data Name='MCABank'>5</Data>") +
+                Whea(19, 3, "2026-03-22T20:40:00Z", new byte[] { 1, 2, 3 }, null) + "</Events>";
+            var f = EventParse.Collect(new[] { x });
+            var w = f.Whea.OrderBy(e => e.Time).ToList();
+            Ok(w.Count == 7, "7 WHEA events read");
+            Ok(w[0].Decoded && w[0].Part == "processor" && w[0].Where == "Processor core (APIC id 6)" && w[0].Kind == "cache error (level 2)" && !w[0].Fatal && w[0].Plain.EndsWith("(corrected)"), "processor record: core (APIC id 6), cache error level 2, corrected: " + w[0].Plain);
+            Ok(w[2].Fatal && w[2].Kind.StartsWith("internal error") && w[2].Plain.Contains("(fatal)"), "the record's own severity: fatal");
+            Ok(w[3].Part == "pcie" && w[3].Where.Contains("graphics card") && w[3].Where.Contains("NVIDIA") && w[3].Where.Contains("bus 1, device 0, function 0"), "PCIe record: " + w[3].Where);
+            Ok(w[4].Part == "memory" && w[4].Where == "Memory (module 2, bank 1)" && w[4].Kind == "single-bit ECC error", "memory record: " + w[4].Plain);
+            Ok(w[5].Decoded && w[5].Where == "Processor core (APIC id 10)" && w[5].Kind == "machine-check bank 5", "no record: the named fields (ApicId 0xa, MCABank 5)");
+            Ok(!w[6].Decoded && w[6].Plain == w[6].What, "a broken record: no crash, the old wording");
+            var sum = WheaDecode.Summary(w);
+            Ok(sum.Any(l => l.StartsWith("All the processor errors came from one core (APIC id 6)")) == false && sum.Any(l => l.Contains("2 different cores")), "two cores: a whole-CPU setting: " + string.Join(" | ", sum));
+            var one = WheaDecode.Summary(w.Take(2).ToList());
+            Ok(one.Count == 1 && one[0].StartsWith("All the processor errors came from one core (APIC id 6)"), "one core again and again: says so");
+            Ok(sum.Any(l => l.Contains("graphics card") && l.Contains("link speed")) && sum.Any(l => l.StartsWith("Memory (module 2, bank 1)")), "PCIe and memory advice");
+            var p = PatternFinder.Find(new List<DumpAnalysis>(), f, new Facts());
+            Ok(p.Top.Kind == "hardware" && p.Top.Body.Contains("2 different cores") && p.Top.Body.Contains("graphics card"), "the hardware verdict says where");
+            var s = new State { F = f, H = HealthParse.Read(Demo.Health()) };
+            Ok(Report.Build(s, NextSteps.Build(s), "Windows 11", ScrubContext.Current()).Contains("Hardware errors (WHEA), decoded:"), "report: decoded WHEA lines");
+            Ok(WheaDecode.Parse(new byte[200]) == null && WheaDecode.Hex("zz") == null, "not a CPER record: ignored");
+        }
+
+        // ================================================================ v1.3: SATA SMART through the helper (test mode: made-up drives, no admin prompt)
+        static void SataSmart()
+        {
+            Ok(Throws(() => new RealSmartReader()), "the real SMART reader refuses to exist in test mode");
+            var t = FakeSmartReader.Table(8, 2, 1, 34, 9214);
+            var a = SmartParse.Attributes(WheaDecode.Hex(t));
+            Ok(a[5] == 8 && a[197] == 2 && a[198] == 1 && a[194] == 34 && a[9] == 9214, "attribute table: 5 / 197 / 198 / 194 / 9");
+            Ok(SmartParse.Model(@"IDE\DiskWDC_WD20EZBX-00AYRA0___________________01.01A01\5&2a1b3c&0&1.0.0") == "WDC WD20EZBX-00AYRA0 01.01A01" && SmartParse.Model(@"SCSI\Disk&Ven_&Prod_Fabrikam_SATA_SSD\4&1a2b&0&000000") == "Fabrikam SATA SSD", "model words from the instance name (the device instance is left out)");
+            File.WriteAllText(FakeSmartReader.FilePath, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new List<SmartRaw> {
+                new SmartRaw { Instance = @"SCSI\Disk&Ven_&Prod_Fabrikam_SATA_SSD_1TB\4&1a2b3c4d&0&000000", Data = FakeSmartReader.Table(0, 0, 0, 33, 1200) },
+                new SmartRaw { Instance = @"IDE\DiskContoso_HDD_2TB______________1.0\5&aa&0&1.0.0", Data = t, PredictFailure = false } }));
+            var exe = Process.GetCurrentProcess().MainModule.FileName;
+            var r = DumpCopier.Run(new TestLauncher(), exe, false, DumpCopy.SmartOp);
+            Ok(r.Problem == null && r.Smart.Count == 2 && r.Copied == 0, "the helper's second task returns 2 drives' SMART tables (nothing copied)");
+            Ok(!Directory.Exists(Paths.Plans) || Directory.GetFiles(Paths.Plans).Length == 0, "its task list and result are removed afterwards");
+            var disks = r.Smart.Select(SmartParse.Disk).ToList();
+            Ok(!disks[0].Warning && disks[1].Warning && disks[1].Pending == 2 && SmartParse.Advice(disks[1]).StartsWith("Back up"), "a drive with pending / uncorrectable sectors needs attention");
+            Ok(SmartParse.Words(disks[1]).Contains("8 reallocated sectors") && SmartParse.Words(disks[1]).Contains("2 pending sectors") && SmartParse.Words(disks[0]).Contains("no reallocated sectors"), "plain words: " + SmartParse.Words(disks[1]));
+            var h = HealthParse.Read(Demo.Health());
+            var res = new SmartResult { Read = "2026-03-23T14:20:00", Disks = disks };
+            Ok(SmartParse.For(h.Disks.First(d => d.Bus == "SATA"), res) == disks[0] && SmartParse.For(h.Disks.First(d => d.Bus == "NVMe"), res) == null, "matched to its disk by model");
+            SmartParse.Save(res); var back = SmartParse.Load();
+            Ok(back != null && back.Disks.Count == 2 && back.Disks[1].Pending == 2 && Paths.Inside(Path.Combine(Paths.LocalDir, "smart.json"), Dir), "kept in the (test) data folder, round-trips");
+            var s = new State { F = new Findings(), H = h, Smart = res };
+            Ok(NextSteps.Build(s).Any(x => x.Id.StartsWith("smart-") && x.Title.Contains("Contoso")), "next steps: back up the drive with bad sectors");
+            Ok(Report.Build(s, NextSteps.Build(s), "Windows 11", ScrubContext.Current()).Contains("SATA SMART Contoso HDD 2TB 1.0: ") && !Report.Build(s, NextSteps.Build(s), "Windows 11", ScrubContext.Current()).Contains("5&aa"), "report: SMART per drive, no device instance ids");
+            var c = new Controller(new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), IsFake = true }, new DoctorSettings(), false);
+            Ok(!c.StatusJson().Contains("Contoso") && !c.StatusJson().Contains("smart"), "status.json unchanged (counts only)");
+            File.Delete(FakeSmartReader.FilePath); File.Delete(Path.Combine(Paths.LocalDir, "smart.json"));
+        }
+
+        // ================================================================ v1.3: the memory dump (a fake MEMORY.DMP in the test folder)
+        static void MemoryDump()
+        {
+            Fmt.Now = Demo.Today;
+            var src = Paths.MemoryDump; Ok(Paths.Inside(src, Dir), "test mode: MEMORY.DMP is a fake one in the test folder");
+            Directory.CreateDirectory(Path.GetDirectoryName(src));
+            File.WriteAllText(src, "PAGEDU64 fake kernel memory dump"); var when = new DateTime(2026, 3, 22, 2, 38, 0); File.SetLastWriteTime(src, when);
+            var before = Directory.Exists(Paths.Dumps) ? Directory.GetFiles(Paths.Dumps).Length : 0;
+            var m = MemDumpInfo.Probe(src, new List<string>());
+            Ok(m != null && m.Size == new FileInfo(src).Length && m.Written == when && !m.Copied && m.Name == "MEMORY-260322-0238.dmp", "size and date read without copying: " + m.Name);
+            var s = new State { F = EventParse.Collect(FakeEvents.FromFolder(Path.Combine(Fix, "events")).Docs), MemDump = m };
+            var st = NextSteps.Build(s).FirstOrDefault(x => x.Id == "memdump");
+            Ok(st != null && st.Action == "copy-memory" && st.Body.Contains("never upload or share it") && st.Title.Contains(Fmt.Size(m.Size)), "no small dumps: the memory dump is offered (size, warning) - on click only");
+            var fs = FixtureState(); fs.MemDump = m; Ok(!NextSteps.Build(fs).Any(x => x.Id == "memdump"), "with small dumps: not offered");
+            var exe = Process.GetCurrentProcess().MainModule.FileName;
+            var r = DumpCopier.Run(new TestLauncher(), exe, false, DumpCopy.MemoryOp);
+            var to = Path.Combine(Paths.Dumps, m.Name);
+            Ok(r.Problem == null && r.Copied == 1 && File.Exists(to) && File.ReadAllText(to) == File.ReadAllText(src) && File.GetLastWriteTime(to) == when, "the helper's third task copies MEMORY.DMP as " + m.Name + (r.Problem != null ? " (" + r.Problem + ")" : ""));
+            Ok(File.Exists(src) && Directory.GetFiles(Paths.Dumps).Length == before + 1 && !Directory.GetFiles(Paths.Dumps).Any(f => f.EndsWith(".part")), "the original stays; only that one file was added");
+            var again = DumpCopier.Run(new TestLauncher(), exe, false, DumpCopy.MemoryOp);
+            Ok(again.Copied == 0 && again.Skipped == 1, "a second copy skips it");
+            var ld = Controller.LoadDumps(); var st2 = new State { DumpFiles = ld.Item1, MemDump = MemDumpInfo.Probe(src, ld.Item1) };
+            Ok(st2.MemDump.Copied && ld.Item1.Contains(m.Name), "the app sees it copied (and analyses it like the others)");
+            Ok(MemDumpInfo.IsMemoryCopy(m.Name) && !MemDumpInfo.IsMemoryCopy("032226-12048-01.dmp"), "a memory-dump copy isn't counted as a small dump");
+            var plan = CopyPlan.New(DumpCopy.MemoryOp); Directory.CreateDirectory(Paths.Plans); var pf = Path.Combine(Paths.Plans, plan.Id + ".json"); File.WriteAllText(pf, plan.Json());
+            var sha = DumpCopy.Hash(pf); File.AppendAllText(pf, " ");
+            Ok(new TestLauncher().Run(exe, pf, sha) == 4, "a changed task list is refused for the new tasks too");
+            File.Delete(pf);
+            Ok(Throws(() => new ElevatedLauncher { WaitMinutes = 90 }.Run("x.exe", "p", "s")), "still no admin prompt in test mode");
+            File.Delete(to); File.Delete(src);
         }
 
         // ================================================================ optional, opt-in only: cdb on a dump you name, read only, local symbols only

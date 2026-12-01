@@ -44,7 +44,8 @@ namespace HallowDoctor
         }
 
         // every third-party driver "exists" except the emulator's, which was already removed
-        class Files : IFileFacts
+        // v1.3: and each has a made-up driver date / version (psdivert.sys, tlink.sys and klgbus.sys are old)
+        class Files : IFileFacts, IDriverAge
         {
             public bool Find(string image, out string company, out string signer)
             {
@@ -52,7 +53,20 @@ namespace HallowDoctor
                 if (image.StartsWith("vbx", StringComparison.OrdinalIgnoreCase)) return false;
                 company = "Vendor"; return true;
             }
+            public DriverAge Age(string image) { DriverAge a; return Ages.TryGetValue(image, out a) ? a : null; }
         }
+        static readonly Dictionary<string, DriverAge> Ages = new Dictionary<string, DriverAge>(StringComparer.OrdinalIgnoreCase) {
+            { "pshield.sys", new DriverAge { Date = new DateTime(2025, 6, 2), Version = "4.12.0.3", From = "driver package" } },
+            { "psdivert.sys", new DriverAge { Date = new DateTime(2019, 8, 14), Version = "2.2.0.0", From = "driver package" } },
+            { "psguard.sys", new DriverAge { Date = new DateTime(2026, 3, 12), Version = "4.12.1.0", From = "driver package" } },
+            { "tlink.sys", new DriverAge { Date = new DateTime(2021, 11, 30), Version = "0.14.1.0", From = "driver package" } },
+            { "ewvad.sys", new DriverAge { Date = new DateTime(2024, 9, 18), Version = "3.1.0.88", From = "driver package" } },
+            { "ewbus.sys", new DriverAge { Date = new DateTime(2024, 9, 18), Version = "3.1.0.88", From = "driver package" } },
+            { "klgbus.sys", new DriverAge { Date = new DateTime(2018, 2, 6), Version = "1.0.5.2", From = "driver package" } },
+            { "klghid.sys", new DriverAge { Date = new DateTime(2018, 2, 6), Version = "1.0.5.2", From = "driver package" } },
+            { "grail.sys", new DriverAge { Date = new DateTime(2026, 2, 26), Version = "7.4.0.19", From = "file" } },
+            { "nvlddmkm.sys", new DriverAge { Date = new DateTime(2026, 2, 10), Version = "32.0.15.9174", From = "driver package" } },
+            { "nvhda64v.sys", new DriverAge { Date = new DateTime(2025, 4, 2), Version = "1.4.2.6", From = "driver package" } } };
         public static IFileFacts Facts() { Teach(); return new Files(); }
 
         static readonly string[] Windows = { "nt ntkrnlmp.exe", "hal hal.dll", "win32kfull win32kfull.sys", "win32kbase win32kbase.sys", "win32k win32k.sys", "dxgkrnl dxgkrnl.sys", "dxgmms2 dxgmms2.sys",
@@ -64,7 +78,7 @@ namespace HallowDoctor
 
         static DumpAnalysis Dump(string file, DateTime t, uint code, string name, string module, string image, string symbol, string process, string[] stack, string[] extra, string[] unloaded)
         {
-            var d = new DumpAnalysis { DumpFile = file, CrashTime = t, Code = code, BugcheckName = name, ModuleName = module, ImageName = image, SymbolName = symbol, ProcessName = process,
+            var d = new DumpAnalysis { DumpFile = file, CrashTime = t, Code = code, BugcheckName = name, ModuleName = module, ImageName = image, SymbolName = symbol, ProcessName = process, MoreRead = true,
                 FailureBucket = "AV_" + System.Text.RegularExpressions.Regex.Replace(symbol, @"\+[0-9a-f]+$", ""), ImageVersion = "10.0.26100.6584", MiniDump = true, Os = "Windows 10 Kernel Version 26100",
                 Args = new[] { "0xc0000005", "0xfffff80349221c3a", "0xfffffe04dcd36820", "0x0" }, StackTop = stack.ToList(), Unloaded = unloaded.ToList() };
             foreach (var m in Windows.Concat(Third).Concat(extra)) { var p = m.Split(' '); d.Loaded.Add(new LoadedModule { Name = p[0], Image = p[1] }); }
@@ -131,5 +145,77 @@ namespace HallowDoctor
         // the one the watcher noticed
         public static List<ChangeMark> Changes() { return new List<ChangeMark> { ChangeMark.New("Turned EXPO off", D(19, 10, 0)), ChangeMark.New("Removed the VirtuaBox emulator", D(22, 11, 30)) }; }
         public static NewCrash Fresh() { return new NewCrash { Time = D(22, 2, 38), EventTime = D(22, 2, 38), BlueScreen = true, Code = 0x7E }; }
+
+        // ---------------------------------------------------------------- v1.3 (--snap only: added by the snapshots that show them)
+        // a fifth crash where !analyze showed only the bugcheck's stack: the second cdb pass finds the VPN filter on the faulting thread
+        public const string ThreadDumpFile = "032026-10204-01.dmp";
+        public static DumpAnalysis ThreadDump()
+        {
+            var d = Dump(ThreadDumpFile, D(20, 23, 12), 0x3B, "SYSTEM_SERVICE_EXCEPTION", "pshield", "pshield.sys", "pshield+12b7c", "chatapp.exe",
+                new[] { "nt!KiBugCheckDispatch+0x69", "nt!KiSystemServiceHandler+0x7c", "nt!RtlpExecuteHandlerForException+0xf", "nt!RtlDispatchException+0x2d6", "nt!KiDispatchException+0x1b4", "nt!KiExceptionDispatch+0x13c" },
+                new string[0], new[] { "grail.sys", "GRAIL-CORE31" });
+            d.BugcheckStack = true; d.ContextCmd = ".cxr 0xfffffe04dcd36820";
+            d.More = CdbMore.Parse(MoreText);
+            return d;
+        }
+        const string MoreText = @"0: kd> cdb: Reading initial command '.echo HALLOW_LMVM_BEGIN; lmvm pshield; .echo HALLOW_LMVM_END; .echo HALLOW_THREAD_BEGIN; !thread; .echo HALLOW_THREAD_END; q'
+HALLOW_LMVM_BEGIN
+Browse full module list
+start             end                 module name
+fffff803`4a1c0000 fffff803`4a1f9000   pshield    (deferred)
+    Image path: \SystemRoot\System32\drivers\pshield.sys
+    Image name: pshield.sys
+    Browse all global symbols  functions  data  Symbol Reload
+    Timestamp:        Mon Jun  2 11:40:05 2025 (683D7E05)
+    CheckSum:         0003C2A1
+    ImageSize:        00039000
+    File version:     4.12.0.3
+    Product version:  4.12.0.3
+    File type:        3.6 Driver
+    Information from resource tables:
+        CompanyName:      PacketShield Software
+        ProductName:      PacketShield VPN
+        FileVersion:      4.12.0.3
+        FileDescription:  PacketShield network filter
+HALLOW_LMVM_END
+HALLOW_THREAD_BEGIN
+THREAD ffffc58e2d3b9080  Cid 1b2c.2e44  Teb: 000000c1d6a4f000 Win32Thread: 0000000000000000 RUNNING on processor 6
+Owning Process            ffffc58e2a41d0c0       Image:         chatapp.exe
+Child-SP          RetAddr               : Args to Child                                                           : Call Site
+ffffe40c`5d6a6eb8 fffff803`47e2b4a9     : 00000000`0000003b 00000000`c0000005 fffff803`4a1d2b7c fffffe04`dcd36820 : nt!KeBugCheckEx
+ffffe40c`5d6a6ec0 fffff803`47e2a8fc     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiBugCheckDispatch+0x69
+ffffe40c`5d6a7000 fffff803`47c1b0ff     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiSystemServiceHandler+0x7c
+ffffe40c`5d6a7040 fffff803`47b2a1c6     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!RtlpExecuteHandlerForException+0xf
+ffffe40c`5d6a7070 fffff803`47b29d14     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!RtlDispatchException+0x2d6
+ffffe40c`5d6a77e0 fffff803`47e2bc3c     : 00000000`00000000 00000000`00000000 00000000`00000000 00000000`00000000 : nt!KiDispatchException+0x1b4
+
+HALLOW_THREAD_END
+HALLOW_CXR_BEGIN
+rax=0000000000000000 rbx=ffffc58e2f8a1010 rcx=0000000000000000
+pshield+0x12b7c:
+fffff803`4a1d2b7c 488b4108        mov     rax,qword ptr [rcx+8] ds:002b:00000000`00000008=????????????????
+ # Child-SP          RetAddr               Call Site
+00 fffffe04`dcd36f60 fffff803`4a1d14e2     pshield+0x12b7c
+01 fffffe04`dcd36fa0 fffff803`4c3a1b20     pshield+0x114e2
+02 fffffe04`dcd37000 fffff803`4c3a0d1f     NETIO!ProcessCallout+0x660
+03 fffffe04`dcd37180 fffff803`4c39f4d5     NETIO!ArbitrateAndEnforce+0x71f
+04 fffffe04`dcd372b0 fffff803`4c5a3b1e     NETIO!KfdClassify+0x3a5
+05 fffffe04`dcd37690 fffff803`4c5a28e9     tcpip!WfpAleClassify+0x52
+HALLOW_CXR_END
+";
+        // hardware errors with their error records: one processor core three times, and the graphics card's PCIe link once
+        public static List<WheaEvent> Whea()
+        {
+            Func<DateTime, int, byte[], WheaEvent> w = (t, id, rec) => { var e = new LogEvent { Id = id, Level = 3, Provider = "Microsoft-Windows-WHEA-Logger", Time = t }; e.Named["RawData"] = WheaRecord.ToHex(rec); return EventParse.ParseWhea(e); };
+            return new List<WheaEvent> { w(D(12, 20, 3), 19, WheaRecord.Processor(2, 6, 1, 2)), w(D(17, 21, 40), 19, WheaRecord.Processor(2, 6, 1, 2)), w(D(20, 22, 11), 19, WheaRecord.Processor(2, 6, 1, 2)),
+                w(D(21, 19, 5), 17, WheaRecord.PcieDevice(2, 0x10DE, 0x2704, 0x03, 0x00, 1, 0, 0, 0)) };
+        }
+        // the SATA SSD's SMART, as the helper would read it
+        public static SmartResult Smart()
+        {
+            var raw = new SmartRaw { Instance = @"SCSI\Disk&Ven_&Prod_Fabrikam_SATA_SSD_1TB\4&1a2b3c4d&0&000000", Data = FakeSmartReader.Table(8, 0, 0, 34, 9214) };
+            return new SmartResult { Read = new DateTime(2026, 3, 23, 14, 20, 0).ToString("s"), Disks = new List<SmartDisk> { SmartParse.Disk(raw) } };
+        }
+        public static MemDumpInfo MemDump() { return new MemDumpInfo { Size = 2684354560L, Written = D(22, 2, 38) }; }
     }
 }

@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.2.2";
+        public const string Version = "1.3";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -165,13 +165,15 @@ namespace HallowDoctor
                 catch (Exception e) { err = "Couldn't read the event log: " + Crash.NoPaths(e.Message); }
                 try { h = HealthParse.Read(Src.Health); } catch (Exception e) { err = (err == null ? "" : err + " ") + "Health checks failed: " + Crash.NoPaths(e.Message); }
                 var dumps = LoadDumps();
+                var mem = Src.IsFake && !Paths.TestMode ? null : MemDumpInfo.Probe(Paths.MemoryDump, dumps.Item1);   // v1.3: size and date only (no admin needed)
+                var smart = SmartParse.Load();
                 PatternResult p = null; try { p = PatternFinder.Find(dumps.Item2, f ?? new Findings(), Src.Facts); } catch (Exception e) { err = "Pattern finder: " + Crash.NoPaths(e.Message); }
                 var cdb = Cdb.Find(S.CdbPath);
                 ui.BeginInvoke(new Action(() =>
                 {
                     Loading = false; LastRead = DateTime.Now;
                     if (f != null) St.F = f; if (h != null) St.H = h;
-                    St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb;
+                    St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb; St.MemDump = mem; if (smart != null) St.Smart = smart;
                     if (err != null) Message = err; else if (f != null && f.Error != null) Message = f.Error;
                     if (!SnapMode) Fresh = WatchState.Load().Pending;
                     Recompute(false);
@@ -190,7 +192,16 @@ namespace HallowDoctor
                     {
                         names.Add(f.Name);
                         var cache = Cdb.CacheFile(f.Name);
-                        if (File.Exists(cache)) { try { list.Add(CdbParse.Parse(File.ReadAllText(cache), f.Name)); } catch { } }
+                        if (File.Exists(cache))
+                        {
+                            try
+                            {
+                                var a = CdbParse.Parse(File.ReadAllText(cache), f.Name);
+                                var more = Cdb.MoreFile(f.Name); if (File.Exists(more)) { a.MoreRead = true; try { a.More = CdbMore.Parse(File.ReadAllText(more)); } catch { } }   // v1.3
+                                list.Add(a);
+                            }
+                            catch { }
+                        }
                     }
             }
             catch { }
@@ -218,13 +229,61 @@ namespace HallowDoctor
                 {
                     Copying = false; Progress = null;
                     St.DumpFiles = d.Item1; St.Dumps = d.Item2;
-                    Message = r.Problem ?? (r.Copied + r.Skipped == 0 ? "No crash dumps in C:\\Windows\\Minidump. (Windows may be set not to keep them: System > About > Advanced system settings > Startup and Recovery > Small memory dump.)" :
+                    if (Paths.TestMode || !Src.IsFake) St.MemDump = MemDumpInfo.Probe(Paths.MemoryDump, d.Item1);
+                    Message = r.Problem ?? (r.Copied + r.Skipped == 0 ? "No crash dumps in C:\\Windows\\Minidump. " + (St.MemDump != null && !St.MemDump.Copied ? "But Windows kept a memory dump (MEMORY.DMP, " + Fmt.Size(St.MemDump.Size) + ") - the Dumps page can copy it." : "(Windows may be set not to keep them: System > About > Advanced system settings > Startup and Recovery > Small memory dump.)") :
                         "Copied " + Fmt.Count(r.Copied, "new dump") + (r.Skipped > 0 ? " (" + r.Skipped + " already here)" : "") + (r.Refused > 0 ? ", skipped " + r.Refused + " with unexpected names" : "") + ".");
                     Recompute(true); Fire();
                     if (r.Problem == null && St.CdbPath != null && St.Unanalysed > 0) AnalyseAll();
                 }));
             }) { IsBackground = true, Name = "copy dumps" }.Start();
         }
+        // v1.3: the memory dump (C:\Windows\MEMORY.DMP) - only offered when there are no small dumps; asks first, with its size and why
+        // it must stay on this PC, then the same one-UAC helper (task "copy-memory-dump")
+        public void CopyMemoryDump(Window owner)
+        {
+            var m = St.MemDump; if (Busy || SnapMode || m == null) return;
+            var msg = "Copy Windows' memory dump to Hallow Doctor's folder?\n\nC:\\Windows\\MEMORY.DMP - " + Fmt.Size(m.Size) + ", written " + Fmt.When(m.Written) + ".\n\n" +
+                "- It's large: copying needs " + Fmt.Size(m.Size) + " of free space (plus 1 GB to spare) and can take several minutes.\n- " + MemDumpInfo.Warning + "\n\nWindows asks for admin once. Nothing else is changed; the original stays where it is.";
+            if ((owner != null || !Paths.TestMode) && MessageBox.Show(owner, msg, "Copy the memory dump", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            var el = Launcher as ElevatedLauncher; if (el != null) el.WaitMinutes = 90;
+            Copying = true; Progress = "Waiting for the admin prompt... (then copying " + Fmt.Size(m.Size) + ")"; Fire();
+            new Thread(() =>
+            {
+                DumpCopier.Result r;
+                try { r = DumpCopier.Run(Launcher, HelperExe, Src.Health.IsAdmin, DumpCopy.MemoryOp); } catch (Exception e) { r = new DumpCopier.Result { Problem = Crash.NoPaths(e.Message) }; }
+                if (el != null) el.WaitMinutes = 10;
+                var d = LoadDumps();
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Copying = false; Progress = null;
+                    St.DumpFiles = d.Item1; St.Dumps = d.Item2; St.MemDump = MemDumpInfo.Probe(Paths.MemoryDump, d.Item1);
+                    Message = r.Problem ?? (r.Copied > 0 ? "Copied the memory dump. It stays on this PC - don't share it." : r.Skipped > 0 ? "The memory dump is already copied." : "There's no memory dump to copy any more.");
+                    Recompute(true); Fire();
+                    if (r.Problem == null && St.CdbPath != null && St.Unanalysed > 0) AnalyseAll();
+                }));
+            }) { IsBackground = true, Name = "copy memory dump" }.Start();
+        }
+
+        // v1.3: SATA SMART - the helper's task "read-sata-smart" (one admin prompt, only on click; reads, never writes)
+        public void ReadSmart()
+        {
+            if (Busy || SnapMode) return;
+            Copying = true; Progress = "Waiting for the admin prompt to read SATA SMART..."; Fire();
+            new Thread(() =>
+            {
+                DumpCopier.Result r;
+                try { r = DumpCopier.Run(Launcher, HelperExe, Src.Health.IsAdmin, DumpCopy.SmartOp); } catch (Exception e) { r = new DumpCopier.Result { Problem = Crash.NoPaths(e.Message) }; }
+                var res = new SmartResult { Read = DateTime.Now.ToString("s"), Problem = r.Problem, Disks = r.Smart.Select(SmartParse.Disk).ToList() };
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Copying = false; Progress = null;
+                    if (!r.Cancelled) { St.Smart = res; SmartParse.Save(res); }
+                    Message = r.Problem ?? (res.Disks.Count == 0 ? "Windows has no SMART data for any drive (NVMe drives report theirs without admin - see Disks)." : "Read SMART from " + Fmt.Count(res.Disks.Count, "drive") + (res.Disks.Any(x => x.Warning) ? " - one needs attention." : " - nothing worrying."));
+                    Recompute(false); Fire();
+                }));
+            }) { IsBackground = true, Name = "read smart" }.Start();
+        }
+
         public void StopAnalysis() { stopAnalyse = true; }
         public void AnalyseAll() { Analyse(null); }
         // one dump (re-analyse) or every one without a cached result
@@ -233,6 +292,9 @@ namespace HallowDoctor
             if (Busy || SnapMode) return;
             var cdb = St.CdbPath ?? Cdb.Find(S.CdbPath); if (cdb == null) { Say("cdb.exe isn't installed - see the Dumps page for how to get it."); return; }
             var todo = only != null ? new List<string> { only } : St.DumpFiles.Where(n => !St.Dumps.Any(d => string.Equals(d.DumpFile, n, StringComparison.OrdinalIgnoreCase))).ToList();
+            // v1.3: dumps analysed before 1.3 only get the second, smaller pass
+            var moreOnly = only != null ? new List<string>() : St.Dumps.Where(d => d.Ok && !d.MoreRead && CdbMore.Commands(d) != null).Select(d => d.DumpFile).ToList();
+            todo.AddRange(moreOnly);
             if (todo.Count == 0) return;
             Analysing = true; stopAnalyse = false; Fire();
             var sym = Cdb.SymbolPath(S.SymbolDownload, Paths.Symbols, Cdb.WinDbgCache);
@@ -245,9 +307,22 @@ namespace HallowDoctor
                     var name = todo[i]; var k = i + 1;
                     ui.BeginInvoke(new Action(() => { Progress = "Analysing " + k + " of " + todo.Count + "..." + (S.SymbolDownload && k == 1 ? " (the first one can take a few minutes while symbols download)" : ""); Fire(); }));
                     try { Directory.CreateDirectory(Paths.Symbols); Directory.CreateDirectory(Paths.Analysis); } catch { }
-                    string err; var text = Cdb.Run(cdb, Path.Combine(Paths.Dumps, name), sym, timeout, () => stopAnalyse, out err);
-                    if (text == null) { lastErr = err; continue; }
-                    try { File.WriteAllText(Cdb.CacheFile(name), text, new System.Text.UTF8Encoding(false)); } catch { }
+                    string err, text;
+                    if (moreOnly.Contains(name)) { try { text = File.ReadAllText(Cdb.CacheFile(name)); } catch { text = null; } }
+                    else
+                    {
+                        text = Cdb.Run(cdb, Path.Combine(Paths.Dumps, name), sym, timeout, () => stopAnalyse, out err);
+                        if (text == null) { lastErr = err; continue; }
+                        try { File.WriteAllText(Cdb.CacheFile(name), text, new System.Text.UTF8Encoding(false)); } catch { }
+                    }
+                    // v1.3: the second pass - lmvm of the blamed module, the faulting thread's own stack (read only, same limits)
+                    var cmds = text == null ? null : CdbMore.Commands(CdbParse.Parse(text, name));
+                    if (cmds != null && !stopAnalyse)
+                    {
+                        var more = Cdb.Run(cdb, Path.Combine(Paths.Dumps, name), sym, cmds, timeout, () => stopAnalyse, out err);
+                        if (more != null) { try { File.WriteAllText(Cdb.MoreFile(name), more, new System.Text.UTF8Encoding(false)); } catch { } }
+                        else if (moreOnly.Contains(name)) { lastErr = err; continue; }
+                    }
                     done++;
                 }
                 var d = LoadDumps();
@@ -279,7 +354,7 @@ namespace HallowDoctor
             catch (Exception e) { Say("Couldn't open Hallow Uninstall: " + Crash.NoPaths(e.Message)); }
         }
         public void OpenFolder(string dir) { if (SnapMode || Paths.TestMode) return; try { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); } catch { } }
-        public string ReportText() { return Report.Build(St, Steps, SnapMode ? "Windows 11 25H2 (build 26200)" : Crash.WindowsVersion(), SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current()); }
+        public string ReportText() { return Report.Build(St, Steps, SnapMode ? "Windows 11 25H2 (build 26200)" : Crash.WindowsVersion(), SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current(), Src.Facts); }
 
         // ================================================================ v1.2: watch mode, the new crash, before / after marks
         public NewCrash Fresh;                 // the crash the watcher noticed and you haven't looked at yet

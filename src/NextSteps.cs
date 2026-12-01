@@ -23,6 +23,10 @@ namespace HallowDoctor
         public HealthReport H;
         public string CdbPath; public bool UninstallInstalled, SymbolDownload = true; public int DaysBack = 90;
         public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: before / after marks (from Settings)
+        public MemDumpInfo MemDump;                                 // v1.3: C:\Windows\MEMORY.DMP, if Windows kept one
+        public SmartResult Smart;                                   // v1.3: the last SATA SMART read (admin, on click)
+        public int MissingMore { get { return Dumps.Count(d => d.Ok && !d.MoreRead && CdbMore.Commands(d) != null); } }   // v1.3: analysed before 1.3
+        public bool HasMinidumps { get { return DumpFiles.Any(n => !MemDumpInfo.IsMemoryCopy(n)); } }
         public int Unanalysed { get { return DumpFiles.Count(n => !Dumps.Any(d => string.Equals(d.DumpFile, n, StringComparison.OrdinalIgnoreCase))); } }
     }
 
@@ -61,6 +65,10 @@ namespace HallowDoctor
                             Body = "Analyses each dump (read only, in the background)." + (s.SymbolDownload ? " The first time, it downloads Microsoft's public symbols (a few hundred MB) - you can turn that off in Settings." : "") });
                     else steps.Add(new Step { Id = "analyse", Icon = "magnifying-glass", Done = true, Title = "All dumps analysed", Body = "See the Patterns page for what they have in common." });
                 }
+                // v1.3: no small dumps, but Windows kept a kernel / full memory dump - offered, never copied without a click
+                if (!s.HasMinidumps && s.MemDump != null && !s.MemDump.Copied)
+                    steps.Add(new Step { Id = "memdump", Icon = "hard-drive", Title = "Copy the memory dump instead (" + Fmt.Size(s.MemDump.Size) + ")", Action = "copy-memory", ActionLabel = "Copy the memory dump...",
+                        Body = "No small crash dumps are copied, but Windows kept a memory dump from " + Fmt.When(s.MemDump.Written) + " (C:\\Windows\\MEMORY.DMP). Try \"Copy crash dumps\" first - small dumps are quicker; if there are none, copy this one. Copying it asks for admin once and needs " + Fmt.Size(s.MemDump.Size) + " of free space. " + MemDumpInfo.Warning });
             }
 
             // ---- suspect drivers
@@ -73,10 +81,22 @@ namespace HallowDoctor
                         Body = "It was " + where + ". If the crashes stop now, it was the likely cause; if they continue, it wasn't the only one." });
                     continue;
                 }
-                var st = new Step { Id = "drv-" + x.Info.Key, Icon = "puzzle-piece", Title = "Remove or update " + x.Info.Vendor + " (" + x.Info.Image + ")", Body = "It was " + where + ". " + Advice(x.Info) };
+                // v1.3: anti-cheat is named as anti-cheat and is information only - no remove / update button, no uninstall offer
+                if (x.Info.Category == "anticheat")
+                {
+                    steps.Add(new Step { Id = "drv-" + x.Info.Key, Icon = "circle-info", Title = "Anti-cheat: " + x.Label + " - information only", Body = "It was " + where + ". " + AntiCheatText });
+                    continue;
+                }
+                var st = new Step { Id = "drv-" + x.Info.Key, Icon = "puzzle-piece", Title = "Remove or update " + x.Info.Vendor + " (" + x.Info.Image + ")", Body = "It was " + where + ". " + Advice(x.Info) + (x.Old ? " This driver is " + DriverAges.Words(x.Age, Fmt.Now) + " - look for a newer version first." : "") };
                 if (s.UninstallInstalled && x.Info.Category != "gpu" && x.Info.Category != "chipset") { st.Action = "open-uninstall"; st.ActionLabel = "Open in Hallow Uninstall"; }
                 steps.Add(st);
             }
+            // v1.3: old third-party drivers seen in the crashes (anti-cheat left out - information only)
+            var old = p.OldDrivers.Where(x => x.Info.Category != "anticheat").ToList();
+            if (old.Count > 0)
+                steps.Add(new Step { Id = "old-drivers", Icon = "clock", Title = "Look for newer versions of " + (old.Count == 1 ? "an old driver" : old.Count + " old drivers"),
+                    Body = "Seen in the crashes and dated more than " + DriverAges.OldYears + " years ago: " + string.Join(", ", old.Take(5).Select(x => x.Info.Image + " (" + x.Info.Vendor + ", " + (x.Age.Date.HasValue ? x.Age.Date.Value.ToString("MMM yyyy", CultureInfo.InvariantCulture) : "?") + ")")) + (old.Count > 5 ? " and " + (old.Count - 5) + " more" : "") +
+                        ". Old drivers miss years of fixes; get the current version from the maker's site, or remove the app if you don't use it." });
 
             // ---- memory
             var mt = f.LastMemTest; var first = f.FirstCrash;
@@ -113,9 +133,11 @@ namespace HallowDoctor
 
             // ---- hardware / disks / power
             if (f.Whea.Count > 0)
-                steps.Add(new Step { Id = "whea", Icon = "triangle-exclamation", Title = "Check hardware settings and temperatures", Body = "Windows logged " + Fmt.Count(f.Whea.Count, "hardware error") + ". Undo any CPU / GPU overclock or undervolt (PBO, Curve Optimizer), check temperatures under load, and make sure the power supply is up to the job." });
+                steps.Add(new Step { Id = "whea", Icon = "triangle-exclamation", Title = "Check hardware settings and temperatures", Body = "Windows logged " + Fmt.Count(f.Whea.Count, "hardware error") + ". Undo any CPU / GPU overclock or undervolt (PBO, Curve Optimizer), check temperatures under load, and make sure the power supply is up to the job." + string.Concat(WheaDecode.Summary(f.Whea).Select(x => " " + x)) });
             if (h != null) foreach (var d in h.Disks.Where(x => x.Warning))
                 steps.Add(new Step { Id = "disk-" + d.Id, Icon = "hard-drive", Title = "Back up and check " + d.Model, Body = "This drive reports: " + HealthParse.DiskWords(d) + ". Back up what matters, update its firmware, and consider replacing it." });
+            if (s.Smart != null) foreach (var d in s.Smart.Disks.Where(x => x.Warning))   // v1.3: SATA SMART (read with admin, on click)
+                steps.Add(new Step { Id = "smart-" + d.Model, Icon = "hard-drive", Title = "Back up " + d.Model, Body = "SMART: " + SmartParse.Words(d) + ". " + (SmartParse.Advice(d) ?? "") });
             if (f.HardShutdowns > 0)
                 steps.Add(new Step { Id = "power", Icon = "power-off", Title = "Watch power and temperatures", Body = Fmt.Count(f.HardShutdowns, "shutdown") + " happened without a blue screen. If they repeat: check the power cable / socket / UPS, temperatures under load, and any overclock. A freeze that needs the power button points the same way." });
             if (p.Stack.Any(x => x.Info.Category == "gpu"))
@@ -138,6 +160,8 @@ namespace HallowDoctor
             var names = p.TopSuspects(6).Where(x => x.Info.OnDisk != false && x.Info.Category != "anticheat" && x.Info.Image.EndsWith(".sys", StringComparison.OrdinalIgnoreCase)).Select(x => x.Info.Image).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
             return names.Count == 0 ? VerifierText : VerifierText.Replace("suspect1.sys suspect2.sys", string.Join(" ", names));
         }
+
+        public const string AntiCheatText = "It's a game's anti-cheat. Hallow Doctor shows it for information only: it never removes, disables or touches anti-cheat or game files. If you want to act on it, update the game, or uninstall games you no longer play yourself.";
 
         static string Advice(ModInfo m)
         {

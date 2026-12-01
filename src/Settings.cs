@@ -27,6 +27,8 @@ namespace HallowDoctor
         // where Windows writes small crash dumps (admin-only folder). Test mode: a fake one inside the test folder.
         public static string Minidump { get { return TestMode ? Path.Combine(TestDir, "fake-windows", "Minidump") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Minidump"); } }
         public static string FakeEvents { get { return TestMode ? Path.Combine(TestDir, "events") : null; } }
+        // v1.3: Windows' kernel / full memory dump (admin-only, like Minidump). Test mode: a fake one inside the test folder.
+        public static string MemoryDump { get { return TestMode ? Path.Combine(TestDir, "fake-windows", "MEMORY.DMP") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "MEMORY.DMP"); } }
         // Hallow Uninstall, if it's installed (for "Open in Hallow Uninstall")
         public static string UninstallExe { get { return TestMode ? Path.Combine(TestDir, "HallowUninstall.exe") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Hallow Uninstall", "HallowUninstall.exe"); } }
 
