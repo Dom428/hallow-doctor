@@ -1,4 +1,13 @@
-HALLOW DOCTOR 1.3.1 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.4 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.4 - WHAT WINDOWS NOTICED
+- A new EVENT LOG tab: the errors and warnings Windows logged in the last 24 hours, 7 or 30 days, grouped and in plain words -
+  "A USB device disconnected (40 times today)", "The service X keeps failing to start (12 times)", "Disk 1 reported a bad block".
+  Each line says what it means and what you can do, links to the Crashes, Health or Patterns page when that helps, and marks the
+  things Windows logs all the time as harmless. Click a line for the full message and every time it happened. Filters: important
+  only / everything, and a search. "Export summary..." saves a plain-text summary where you choose.
+- It only reads the event logs - it never clears or changes them - and the messages stay in the window (other Hallow apps only
+  see counts).
 
 WHAT'S NEW IN 1.3.1
 - Hallow Doctor's own dialogs: questions like "Remove this mark?", "Copy the memory dump?" or "Close while dumps are being

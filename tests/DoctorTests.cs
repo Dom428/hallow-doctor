@@ -65,6 +65,7 @@ namespace HallowDoctor.Tests
                 SataSmart();
                 MemoryDump();
                 Dialogs();
+                WindowsNoticed();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -836,6 +837,162 @@ namespace HallowDoctor.Tests
             public override Visual RootVisual { get { return root; } set { root = value; } }
             public override bool IsDisposed { get { return false; } }
             protected override CompositionTarget GetCompositionTargetCore() { return null; }
+        }
+
+        // ================================================================ v1.4: the Event log tab ("What Windows noticed")
+        // Only made-up EventRecord-like entries (FakeLogSource) - the real event logs are never read here (RealLogSource refuses in test mode).
+        const string TSys = "System", TApp = "Application", TWdf = "Microsoft-Windows-DriverFrameworks-UserMode/Operational", TWu = "Microsoft-Windows-WindowsUpdateClient/Operational";
+        static FakeLogSource NoticedFixture(DateTime now)
+        {
+            var f = new FakeLogSource();
+            for (int i = 0; i < 40; i++) f.Add(TWdf, "Microsoft-Windows-DriverFrameworks-UserMode", 2100, 4, now.AddMinutes(-5 - i * 10), "Received a Pnp or Power operation (27, 23) for device USB\\VID_0001&PID_0002\\A1.");
+            for (int i = 0; i < 5; i++) f.Add(TWdf, "Microsoft-Windows-DriverFrameworks-UserMode", 2100, 4, now.AddMinutes(-7 - i * 10), "Received a Pnp or Power operation (27, 0) for device USB\\VID_0001&PID_0002\\A1.");
+            for (int i = 0; i < 12; i++) f.Add(TSys, "Service Control Manager", 7000, 2, now.AddHours(-3 - i * 9), "The Contoso Updater service failed to start due to the following error: The system cannot find the file specified.", "Contoso Updater", "%%2");
+            for (int i = 0; i < 2; i++) f.Add(TSys, "Service Control Manager", 7000, 2, now.AddHours(-4 - i * 20), "The Other Svc service failed to start due to the following error: Access is denied.", "Other Svc", "%%5");
+            f.Add(TSys, "Service Control Manager", 7036, 4, now.AddHours(-1), "The Contoso Updater service entered the stopped state.", "Contoso Updater", "stopped");   // an ordinary note: not shown
+            for (int i = 0; i < 3; i++) f.Add(TApp, "Application Hang", 1002, 2, now.AddHours(-2 - i * 30), "The program photoeditor.exe version 2.4 stopped interacting with Windows and was closed.", "photoeditor.exe", "2.4");
+            for (int i = 0; i < 25; i++) f.Add(TSys, "Microsoft-Windows-DistributedCOM", 10016, 3, now.AddHours(-1 - i * 6), "The application-specific permission settings do not grant Local Activation permission for the COM Server application with CLSID {" + (i % 2 == 0 ? "2593F8B9-4EAF-457C-B68A-50F6B8EA6B54" : "D63B10C5-BB46-4990-A94F-E40B9D520160") + "} to the user NT AUTHORITY\\SYSTEM SID (S-1-5-18).");
+            f.Add(TSys, "disk", 7, 2, now.AddHours(-50), "The device, \\Device\\Harddisk1\\DR1, has a bad block.", "\\Device\\Harddisk1\\DR1");
+            f.Add(TSys, "disk", 7, 2, now.AddHours(-51), "The device, \\Device\\Harddisk2\\DR2, has a bad block.", "\\Device\\Harddisk2\\DR2");
+            f.Add(TSys, "Microsoft-Windows-Kernel-Power", 41, 1, now.AddHours(-70), "The system has rebooted without cleanly shutting down first.", "0");
+            for (int i = 0; i < 6; i++) f.Add(TApp, "Contoso Telemetry", 1201, 3, now.AddHours(-1 - i * 7), "Upload batch " + (1200 + i * 37) + " failed after " + (i + 2) + " retries (code 0x8007" + (2000 + i) + ").");
+            f.Add(TApp, "Contoso Telemetry", 1201, 3, now.AddHours(-9), "Something else entirely happened.");
+            f.Add(TApp, "Fabrikam.Agent", 3, 2, now.AddHours(-30), "Agent could not open its settings store.");
+            var wu = "Installation Failure: Windows failed to install the following update with error 0x80070002: 2026-03 Cumulative Update (KB5099999).";
+            f.Add(TSys, "Microsoft-Windows-WindowsUpdateClient", 20, 2, now.AddHours(-20), wu); f.Add(TWu, "Microsoft-Windows-WindowsUpdateClient", 20, 2, now.AddHours(-20), wu);
+            f.Add(TApp, "Application Error", 1000, 2, now.AddHours(-26), "Faulting application path: C:\\Users\\alice\\AppData\\Local\\Tool\\tool.exe\r\nFaulting module name: tool.dll", "tool.exe", "1.0");
+            f.Add(TSys, "Service Control Manager", 7000, 2, now.AddDays(-9), "The Old Svc service failed to start.", "Old Svc");   // outside 7 days
+            return f;
+        }
+        static void WindowsNoticed()
+        {
+            Ok(Throws(() => new RealLogSource()), "Event log tab: the real event log reader refuses to exist in test mode");
+            Ok(Sources.TestMode().Logs.IsFake, "Event log tab: test mode reads made-up events only");
+            var now = new DateTime(2026, 3, 23, 15, 0, 0); Fmt.Now = now;
+            var f = NoticedFixture(now);
+            var cache = new LogCache(); var all = cache.Update(f, 7, now, null);
+            var g = Noticed.Group(all);
+            Func<Func<LogGroup, bool>, LogGroup> one = p => g.FirstOrDefault(p);
+
+            // grouping
+            var usb = one(x => x.Id == 2100);
+            Ok(usb != null && usb.Count == 40 && usb.Title == "A USB device disconnected" && usb.CountWords(now, 7) == "40 times today" && usb.Last == now.AddMinutes(-5) && usb.First == now.AddMinutes(-395) && usb.Important,
+                "40 USB unplugs -> one line: \"" + (usb == null ? "?" : usb.Sentence(now, 7)) + "\", first / last time");
+            Ok(g.Count(x => x.Id == 2100) == 1, "a device start (27, 0) isn't counted as an unplug");
+            var svc = one(x => x.Id == 7000 && x.Subject == "Contoso Updater");
+            Ok(svc != null && svc.Count == 12 && svc.Sentence(now, 7) == "The service Contoso Updater keeps failing to start (12 times)", "service failures grouped per service: " + (svc == null ? "?" : svc.Sentence(now, 7)));
+            var other = one(x => x.Id == 7000 && x.Subject == "Other Svc");
+            Ok(other != null && other.Count == 2 && !g.Any(x => x.Subject == "Old Svc"), "another service gets its own line; events outside the range are left out");
+            var hang = one(x => x.Id == 1002);
+            Ok(hang != null && hang.Sentence(now, 7) == "photoeditor.exe stopped responding (3 times)", "app hangs: " + (hang == null ? "?" : hang.Sentence(now, 7)));
+            var dcom = one(x => x.Id == 10016);
+            Ok(dcom != null && dcom.Count == 25 && g.Count(x => x.Id == 10016) == 1 && dcom.Noise && !dcom.Important && dcom.Do.StartsWith("Harmless - Windows logs this often"), "DCOM 10016 with different CLSIDs: one line, harmless noise");
+            var disks = g.Where(x => x.Id == 7).ToList();
+            Ok(disks.Count == 2 && disks.Any(x => x.Title == "Disk 1 reported a bad block") && disks.Any(x => x.Title == "Disk 2 reported a bad block") && disks.All(x => x.Word.Page == "health" && x.Important), "bad blocks: one line per disk, linked to Health");
+            Ok(g[0].Id == 41 && g[0].Level == 1 && g[0].Title == "Unexpected shutdown" && g[0].Word.Page == "crashes", "critical first: Unexpected shutdown (Kernel-Power 41), linked to Crashes");
+            Ok(g.Select(x => x.Level >= 1 && x.Level <= 3 ? x.Level : 4).SequenceEqual(g.Select(x => x.Level >= 1 && x.Level <= 3 ? x.Level : 4).OrderBy(x => x)), "sorted critical, errors, warnings, then notes");
+            var tel = g.Where(x => x.Provider == "Contoso Telemetry").ToList();
+            Ok(tel.Count == 2 && tel.Any(x => x.Count == 6) && tel.All(x => !x.Known && !x.Important) && tel[0].Title.Contains("A warning from Contoso Telemetry (event 1201)"), "unknown events: similar text (numbers, hex taken out) grouped, different text apart; unknown warnings aren't 'important'");
+            var agent = one(x => x.Provider == "Fabrikam.Agent");
+            Ok(agent != null && agent.Important && !agent.Known && agent.What.Contains("no plain-words explanation"), "an unknown error is shown as important, honestly unexplained");
+            Ok(!g.Any(x => x.Id == 7036), "ordinary notes (Information) aren't shown");
+            var wu = one(x => x.Id == 20);
+            Ok(wu != null && wu.Count == 1 && wu.Logs.Count == 2 && wu.Title.Contains("KB5099999"), "the same update failure in two logs counts once");
+            Ok(Noticed.Shape("Batch 1234 failed {2593F8B9-4EAF-457C-B68A-50F6B8EA6B54} 0x80070002") == Noticed.Shape("batch 99 failed {D63B10C5-BB46-4990-A94F-E40B9D520160} 0x1"), "similar text: numbers, GUIDs, hex out");
+
+            // filters
+            Ok(Noticed.Filter(g, true, "").All(x => x.Important) && !Noticed.Filter(g, true, "").Contains(dcom) && Noticed.Filter(g, false, "").Contains(dcom), "Important only hides the noise; Everything shows it");
+            var s1 = Noticed.Filter(g, false, "contoso updater");
+            Ok(s1.Count == 1 && s1[0] == svc, "search by a service name");
+            Ok(Noticed.Filter(g, false, "bad block").Count == 2 && Noticed.Filter(g, false, "10016").Single() == dcom && Noticed.Filter(g, false, "DistributedCOM").Single() == dcom, "search by words, event id and source");
+
+            // the explanation table
+            var w = LogWords.All;
+            Ok(w.Count >= 140, "explanations built in: " + w.Count + " source / id pairs");
+            Ok(w.All(x => x.Title.Length > 5 && x.What.Length > 10 && x.Do.Length > 10 && !string.IsNullOrEmpty(x.Provider)), "every explanation has a title, what it means and what you can do");
+            Ok(w.All(x => x.Page == null || Controller.Pages.Contains(x.Page)), "links go to Doctor's own pages");
+            Ok(w.Where(x => x.Noise).All(x => x.Do.StartsWith("Harmless")) && w.Count(x => x.Noise) >= 30, "known noise says it's harmless (" + w.Count(x => x.Noise) + ")");
+            Ok(w.GroupBy(x => x.Provider.ToLowerInvariant() + "|" + x.Id + "|" + x.Contains).All(x => x.Count() == 1), "no source / id pair explained twice");
+            Ok(new[] { "Kernel-Power|41", "disk|7", "Service Control Manager|7000", "Application Hang|1002", "Application Error|1000", "WHEA-Logger|19", "Kernel-PnP|219", "DriverFrameworks-UserMode|10111", "WindowsUpdateClient|20", "storahci|129", "stornvme|129", "DistributedCOM|10016" }
+                .All(k => w.Any(x => x.Provider + "|" + x.Id == k)), "covers the channels asked for: Kernel-Power, Disk, storahci / stornvme, WHEA, Kernel-PnP, DriverFrameworks, Windows Update, Service Control Manager, Application Error / Hang");
+            var kp = new LogEntry { Provider = "Microsoft-Windows-Kernel-Power", Id = 41 }; var kp2 = new LogEntry { Provider = "Kernel-Power", Id = 41 };
+            Ok(LogWords.Find(kp) != null && LogWords.Find(kp) == LogWords.Find(kp2) && LogWords.Find(new LogEntry { Provider = "nvlddmkm", Id = 999 }).Title.Contains("NVIDIA") && LogWords.Find(new LogEntry { Provider = "nvlddmkm", Id = 153 }).Title.Contains("reset"), "sources match with or without Microsoft-Windows-; exact ids before a source's catch-all");
+            Ok(LogWords.Fill("{s|An app} crashed", null) == "An app crashed" && LogWords.Fill("{s|An app} crashed", "tool.exe") == "tool.exe crashed" && LogWords.Clean("%%2") == null, "names fill the titles (and Windows' %%n placeholders aren't names)");
+
+            // reading incrementally
+            f.Asked.Clear();
+            f.Add(TSys, "Service Control Manager", 7000, 2, now.AddMinutes(1), "The Contoso Updater service failed to start.", "Contoso Updater");
+            var all2 = cache.Update(f, 7, now.AddMinutes(2), null);
+            Ok(f.Asked.Any(a => a.StartsWith("System|") && !a.EndsWith("|0")) && !f.Asked.Any(a => a.EndsWith("|0") && (a.StartsWith("System|") || a.StartsWith("Application|"))) && all2.Count == all.Count + 1, "a refresh asks only for records newer than the last one seen (" + string.Join(", ", f.Asked.Take(2)) + ")");
+            Ok(Noticed.Group(all2).First(x => x.Subject == "Contoso Updater" && x.Id == 7000).Count == 13, "the new one joins its group (13)");
+            f.Asked.Clear(); var all30 = cache.Update(f, 30, now.AddMinutes(2), null);
+            Ok(f.Asked.Contains("System|0") && all30.Any(e => e.Values.Contains("Old Svc")), "a longer range reads everything in range again");
+            f.Asked.Clear(); var all1 = cache.Update(f, 1, now.AddMinutes(2), null);
+            Ok(!f.Asked.Contains("System|0") && all1.All(e => e.Time >= now.AddMinutes(2).AddDays(-1)), "a shorter range keeps what was read and drops what's older");
+            var fb = new FakeLogSource(); fb.Add(TSys, "disk", 7, 2, now, "The device, \\Device\\Harddisk1\\DR1, has a bad block.");
+            var c2 = new LogCache(); c2.Update(f, 7, now.AddMinutes(2), null); var cleared = c2.Update(fb, 7, now.AddMinutes(2), null);
+            Ok(fb.Asked.Contains("System|0") && cleared.Count == 1, "a cleared log (its newest record is older than the last one seen) is read again from the start");
+            var big = new FakeLogSource(); for (int i = 0; i < 6100; i++) big.Add(TSys, "disk", 153, 3, now.AddSeconds(-i * 30), "The IO operation at logical block address 0x" + i.ToString("x") + " for Disk 1 was retried.", "\\Device\\Harddisk1\\DR1");
+            var c3 = new LogCache(); var capped = c3.Update(big, 7, now, null);
+            Ok(capped.Count == LogCache.CapFor(TSys) && c3.Capped && capped.Min(e => e.Time) > now.AddSeconds(-6100 * 30), "capped per log, newest first (" + capped.Count + " of 6100)");
+            Ok(Noticed.Group(capped).Single().Count == LogCache.CapFor(TSys) && Noticed.Group(capped).Single().Times.Count == 500, "a busy group keeps its count and its newest 500 times");
+
+            // export: a summary to save, scrubbed - nothing is written by itself
+            var before = Directory.GetFiles(Dir, "*", SearchOption.AllDirectories).Length;
+            var text = Noticed.Export(g, 7, now, all.Count, new ScrubContext { UserName = "alice", MachineName = "ALICE-PC", UserProfile = @"C:\Users\alice" });
+            Ok(text.Contains("The service Contoso Updater keeps failing to start (12 times)") && text.Contains("A USB device disconnected (40 times today)") && text.Contains("WORTH A LOOK") && text.Contains("HARMLESS - WINDOWS LOGS THESE OFTEN") && text.Contains("What you can do:"), "export: plain-text summary with counts and plain words");
+            Ok(text.IndexOf("alice", StringComparison.OrdinalIgnoreCase) < 0 && text.Contains("%USERPROFILE%"), "export: user folders and the user name scrubbed");
+            Ok(Directory.GetFiles(Dir, "*", SearchOption.AllDirectories).Length == before, "export writes nothing by itself (Save as only)");
+
+            // the controller: read off the UI thread; status / pipe get counts only
+            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), Logs = Demo.Logs(DateTime.Now), IsFake = true };
+            var c = new Controller(src, new DoctorSettings(), false);
+            int uiThread = Thread.CurrentThread.ManagedThreadId; int readOn = -1;
+            var spy = new SpyLogs((FakeLogSource)src.Logs, () => readOn = Thread.CurrentThread.ManagedThreadId); src.Logs = spy;
+            c.ReadNoticed();
+            Ok(c.Ev.Loading, "reading starts in the background");
+            Ok(Pump(() => c.Ev.Read && !c.Ev.Loading, 15000) && readOn != uiThread && readOn != -1, "read on another thread, not the window's");
+            Ok(c.Ev.Groups.Any(x => x.Id == 2100 && x.Count == 40) && c.Ev.Groups.Any(x => x.Subject == "Contoso Updater" && x.Count == 12) && c.Ev.Important > 5, "the made-up PC: " + c.Ev.Groups.Count + " lines, " + c.Ev.Important + " worth a look");
+            var sj = c.StatusJson();
+            Ok(sj.Contains("\"eventLogRead\":true") && sj.Contains("\"eventLogGroups\":" + c.Ev.Groups.Count) && sj.Contains("\"eventLogImportant\":" + c.Ev.Important), "status.json: the Event log as counts");
+            Ok(new[] { "Contoso", "photoeditor", "USB", "VID_", "Harddisk", "Updater", "Fabrikam", "KB5099999", "DistributedCOM", "game.exe", "\\\\" }.All(x => sj.IndexOf(x, StringComparison.OrdinalIgnoreCase) < 0), "status.json / pipe status: no message, name, source or path from the logs");
+            var menu = Family.Json(new Dictionary<string, object> { { "items", c.MenuItems() } });
+            Ok(menu.Contains("\"id\":\"events\"") && !menu.Contains("Contoso") && Controller.Pages.Contains("events"), "the pipe can open the Event log tab (open events / menu)");
+
+            // the page itself (made-up events; snapshots show it)
+            var win = new MainWindow(c); c.Win = win; win.Go("events");
+            Ok(win.Page == "events" && FindAll<TextBox>(win.Content as DependencyObject).Any(), "the Event log page builds, with its search box");
+            win.EvSearch = "photoeditor"; win.Rebuild();
+            var texts = FindAll<TextBlock>(win.Content as DependencyObject).Select(t => t.Text).ToList();
+            Ok(texts.Any(t => t == "photoeditor.exe stopped responding") && !texts.Any(t => t == "A USB device disconnected"), "the search narrows the list");
+            win.ClosingForQuit = true; win.Close();
+
+            // settings: safe defaults, older settings files load
+            var sf = Path.Combine(Paths.Dir, "settings.json"); var had = File.Exists(sf) ? File.ReadAllText(sf) : null;
+            File.WriteAllText(sf, "{\"Look\":\"dark\",\"DaysBack\":90,\"ShowAppCrashes\":true}");
+            var old = DoctorSettings.Load();
+            Ok(old.NoticedDays == 7 && !old.NoticedEverything && old.ShowAppCrashes, "a 1.3 settings file loads: 7 days, important only");
+            var cc = new Controller(src, new DoctorSettings { NoticedDays = 5 }, false); Ok(cc.NoticedDays == 7, "an odd range falls back to 7 days");
+            if (had != null) File.WriteAllText(sf, had); else File.Delete(sf);
+
+            // read only: nothing in src clears or writes an event log
+            var srcDir = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(Process.GetCurrentProcess().MainModule.FileName))), "src");
+            if (Directory.Exists(srcDir)) Ok(!Directory.GetFiles(srcDir, "*.cs").Any(x => Regex.IsMatch(File.ReadAllText(x), @"ClearLog|WriteEntry|EventLog\.Delete|ExportLog")), "read only: no ClearLog / WriteEntry / ExportLog anywhere in src");
+            else Ok(false, "src folder next to tests");
+        }
+        class SpyLogs : ILogSource
+        {
+            readonly FakeLogSource inner; readonly Action seen;
+            public SpyLogs(FakeLogSource f, Action a) { inner = f; seen = a; }
+            public bool IsFake { get { return true; } }
+            public LogRead Read(string channel, DateTime since, long after, int cap) { seen(); return inner.Read(channel, since, after, cap); }
+            public long Newest(string channel) { return inner.Newest(channel); }
+        }
+        static List<T> FindAll<T>(DependencyObject root) where T : DependencyObject
+        {
+            var l = new List<T>(); if (root == null) return l;
+            foreach (var ch in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()) { if (ch is T) l.Add((T)ch); l.AddRange(FindAll<T>(ch)); }
+            return l;
         }
 
         // ================================================================ optional, opt-in only: cdb on a dump you name, read only, local symbols only

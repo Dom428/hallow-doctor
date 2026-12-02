@@ -7,6 +7,35 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.4: what Windows noticed (the Event log tab)
+
+A new **Event log** tab, *"What Windows noticed"*: the errors and warnings Windows' event logs collected in the last **24 hours / 7
+days / 30 days**, grouped and in plain words - critical first, then errors, then warnings.
+
+- **Read**: System and Application, plus the device, driver and Windows Update logs where they exist
+  (`Kernel-PnP/Configuration`, `DriverFrameworks-UserMode/Operational` - also its "device unplugged" notes -
+  `WindowsUpdateClient/Operational`). Kernel-Power, Disk, storahci / stornvme, WHEA, Kernel-PnP, Service Control Manager,
+  Application Error / Hang and Windows Update come with System / Application. Read only, off the window's thread, newest first,
+  at most 6,000 events per main log (1,500 for the others); **F5 / Refresh reads only what's new** since the last read (a longer
+  range, or a log that was cleared, is read again from the start).
+- **Grouped**: repeated events (same source + id + what it's about - a service, an app, a disk - or, for events it doesn't know,
+  similar text with numbers / GUIDs / hex taken out) become one line with a count and the first / last time: *"A USB device
+  disconnected (40 times today)"*, *"The service Contoso Updater keeps failing to start (12 times)"*, *"photoeditor.exe stopped
+  responding (3 times)"*, *"Disk 1 reported a bad block"*, *"Unexpected shutdown"*. The same event in two logs counts once.
+- **Explained offline**: a built-in table of 151 common source / id pairs - what it means and what you can do, with a link to the
+  Crashes, Health or Patterns (drivers) page when that helps - and **"Harmless - Windows logs this often"** for the known noise
+  (DistributedCOM 10016, Schannel 36887, time sync, Kernel-PnP 219 ...). Events it doesn't know say so and show Windows' text.
+- **Click a line** for the details: what it means, what you can do, the source, the newest raw message and every time it happened
+  (a line per day).
+- **Filters**: *Important only* (default: hides known noise and minor warnings it doesn't know) / *Everything*, and a search over
+  titles, names, sources, ids and messages.
+- **Export summary...** saves a plain-text summary where you choose (Save as - never uploaded, never automatic); only the first
+  line of each message, with user folders, your user name and the PC's name removed.
+- **Privacy**: messages can hold user names and paths - they're shown in this window only. status.json and the pipe get counts:
+  `eventLogRead`, `eventLogGroups`, `eventLogImportant`. Hallow Doctor never clears or writes an event log.
+- New settings (safe defaults, older settings files load fine): `NoticedDays` (7) and `NoticedEverything` (off). Pipe: `open
+  events`, and *What Windows noticed* in `menu`.
+
 ## New in 1.3.1: Hallow Doctor's own dialogs
 
 Every question and note that used to open a plain Windows message box - copy the memory dump, open Windows Memory Diagnostic,
@@ -127,6 +156,9 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
   *Schedule memory test*; BIOS version / date / board (old = more than a year); disks (MSFT_PhysicalDisk health; reliability counters
   where readable; NVMe's own SMART / health log: temperature, % used, spare, media errors, power-on hours, unsafe shutdowns); WHEA
   errors; Reliability Monitor's stability index; kernel drivers installed in the last 30 days.
+- **Event log** (1.4) - *What Windows noticed*: errors and warnings from System, Application and a few device / driver / update
+  logs, grouped (count, first / last time), explained from a built-in table of 151 source / id pairs, known noise marked harmless,
+  filters (24 hours / 7 / 30 days, important only / everything, search), a plain-text export you save yourself. Read only.
 - **Next steps** - a checklist from the findings: copy / analyse dumps, get cdb, remove or update each suspect driver (*Open in
   Hallow Uninstall* when it's installed; a suspect that's already gone is ticked), test the RAM, EXPO / XMP, update an old BIOS,
   hardware settings for WHEA, back up a failing disk, power for hard shutdowns, clean-install a graphics driver on the stack,
@@ -139,7 +171,7 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
 
 | What | Admin? | Why |
 |---|---|---|
-| Event logs (System, Application) | no | readable by every user |
+| Event logs (System, Application; 1.4 also Kernel-PnP / DriverFrameworks / Windows Update logs) | no | readable by every user (a log that isn't, is skipped with a note) |
 | Copying `C:\Windows\Minidump\*.dmp` | **yes - one UAC prompt, only when you click** | the folder is readable by administrators only |
 | Running cdb on the copies | no | they're in your own folder |
 | BIOS, RAM, disk health, NVMe health log, stability index | no | WMI / a query-only disk handle |
@@ -161,14 +193,15 @@ elevation with a *different* admin account isn't supported (that account's `%LOC
 ## Family
 
 - Pipe `HallowFamily.Doctor.<user>` (this user only, never the network) and `HallowDoctor.exe --cmd <line>`: `ping`, `status`,
-  `open [crashes|dumps|patterns|health|steps|report|settings|new]` (`new` = Crashes with the watcher's new crash, 1.2), `menu`
+  `open [crashes|dumps|patterns|health|events|steps|report|settings|new]` (`new` = Crashes with the watcher's new crash, 1.2), `menu`
   (with *New crash* while one waits), `invoke <id>` (the pages + `refresh`), `quit` (refused with
   `error busy` while dumps are copied or analysed).
 - `status.json` in `%APPDATA%\HallowDoctor`: counts and states only - `blueScreens`, `unexpectedShutdowns`, `daysBack`,
   `lastBlueScreen`, `dumpsCopied`, `dumpsAnalysed`, `cdbInstalled`, `suspectDrivers`, `verdict` (`windows-own` / `same-driver` /
   `hardware` / `power` / `recent` / `none`), `confidence`, `wheaErrors`, `memTest` (`pass` / `fail` / `none`), `healthWarnings`,
-  `openSteps`, `loading`, `busy`, `look`, `lastCrash`, and since 1.2 `watching`, `newCrash`, `crashFreeDays`, `changesMarked`.
-  Never a driver, dump, code, path, name or the text of a change mark. `watch.json` (same folder) holds the watcher's times only.
+  `openSteps`, `loading`, `busy`, `look`, `lastCrash`, since 1.2 `watching`, `newCrash`, `crashFreeDays`, `changesMarked`, and
+  since 1.4 `eventLogRead`, `eventLogGroups`, `eventLogImportant`. Never a driver, dump, code, path, name, event message or the
+  text of a change mark. `watch.json` (same folder) holds the watcher's times only.
 - `theme.json` light / dark + the Hallow accent (own accent: sky blue `#8EC5F2`); crash reports in `%APPDATA%\HallowDoctor\crashes`
   with paths and registry keys scrubbed; updates from GitHub releases of `Dom428/hallow-doctor` (asks first, checks SHA-256).
 - Per-monitor DPI v2 manifest (`asInvoker`); icons from the siblings' `Icons.g.cs` (`tools\gen-icons.ps1`); app icon
@@ -203,6 +236,9 @@ Hallow Uninstall* looks for `%LOCALAPPDATA%\Programs\Hallow Uninstall\HallowUnin
 - **cdb** must be installed by you (Windows SDK > Debugging Tools for Windows). The Store's WinDbg app has no usable `cdb.exe` path.
   With symbol download on, cdb contacts Microsoft's symbol server the first time.
 - **Event log retention**: if Windows was reinstalled or the System log was cleared / wrapped, older crashes are gone.
+- **The Event log tab's words** are general explanations of what that source / id usually means, not a diagnosis of this PC; a
+  busy log is capped at its newest 6,000 events. Device unplugs are only seen for devices whose driver logs to DriverFrameworks
+  (many USB devices, not all), and only when that log is on.
 - Windows writes minidumps only when *Startup and Recovery* is set to keep them; a hard power loss writes nothing.
 
 ## Build and test
@@ -227,7 +263,11 @@ drivers, marks), streaks, before / after marks, 1.1 settings files and SID scrub
 `lmvm` / `!thread` / `.cxr` + `kn` output in `tests\fixtures\dump5.more.txt`, the bugcheck-stack check, unsafe module names refused),
 driver age (INF DriverVer, old drivers, anti-cheat information only), WHEA records built byte by byte in CPER layout (processor /
 memory / PCIe, fatal vs corrected, named-field fallback, broken records), SATA SMART through the helper (made-up drives from a
-file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMORY.DMP` in the test folder), and since 1.3.1 Hallow Doctor's own dialog (no message box left in `src` or the exe; a mark removed only after *Remove mark*; Keep it / Esc / Enter change nothing; the page redrawing while it asks; closing while busy answered *Keep running*, and closing again while it asks). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMORY.DMP` in the test folder), and since 1.3.1 Hallow Doctor's own dialog (no message box left in `src` or the exe; a mark removed only after *Remove mark*; Keep it / Esc / Enter change nothing; the page redrawing while it asks; closing while busy answered *Keep running*, and closing again while it asks), and since 1.4 the Event log tab (made-up
+EventRecord-like entries through a fake source - the real logs are never read in tests: grouping per service / app / disk and by
+similar text, counts and first / last times, the same event in two logs counted once, notes left out, the explanation table and its
+noise, the filters and search, incremental reads / a longer range / a cleared log / the per-log cap, the scrubbed export, reading off
+the window's thread, status.json with counts only, older settings files). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

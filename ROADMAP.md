@@ -1,6 +1,14 @@
 # Hallow Doctor - roadmap
 
-## 1.3.1 (this version)
+## 1.4 (this version)
+- **Event log tab - "What Windows noticed"**: errors and warnings from System, Application and the Kernel-PnP / DriverFrameworks /
+  Windows Update logs for 24 hours / 7 / 30 days, grouped (same source + id + service / app / disk, or similar text) with counts and
+  first / last times; a built-in offline table of 151 source / id pairs in plain words with "what you can do", links to Crashes /
+  Health / Patterns and "harmless" for known noise; details per line (raw message, every time); important only / everything and a
+  search; a plain-text export you save yourself. Read only, off the UI thread, incremental refresh, capped per log; status.json and
+  the pipe get counts only.
+
+## 1.3.1
 - Hallow Doctor's own dialog (`HallowDialog.cs`) in place of every Windows message box: a card on a dimmed layer inside the window
   (moves with the page when it redraws), a small owned / centred window when there is no Doctor window; verb buttons, destructive
   red, the safe choice focused, Esc / Enter, light and dark. Closing while busy now asks right after Closing (not inside it).
@@ -42,7 +50,7 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.4 - next
+## 1.5 - next
 - **Reliability Monitor history**: the stability index over time as a small chart next to the crash timeline.
 - Report: an optional "include driver list" appendix for forums that ask for it.
 - Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).

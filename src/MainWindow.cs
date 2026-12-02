@@ -1,5 +1,5 @@
 // Hallow Doctor - the window: Crashes (timeline), Dumps (copy + cdb analysis + one dump's details), Patterns (verdicts and the driver
-// tables), Health, Next steps, Report, Settings. All built in code; colours come from Theme.xaml (light / dark + the accent).
+// tables), Health, Event log (v1.4: what Windows noticed), Next steps, Report, Settings. All built in code; colours come from Theme.xaml (light / dark + the accent).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -46,7 +46,11 @@ namespace HallowDoctor
         }
         public bool KnownPage(string p) { return Controller.Pages.Contains(p); }
         public void Bring() { if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal; Show(); Activate(); }
-        public void Go(string page) { Page = page == "new" ? "crashes" : page; Rebuild(); }   // v1.2: "new" = Crashes, with the new-crash card on top
+        public void Go(string page)
+        {
+            Page = page == "new" ? "crashes" : page; Rebuild();   // v1.2: "new" = Crashes, with the new-crash card on top
+            if (Page == "events" && !C.Ev.Read && !C.SnapMode) C.ReadNoticed();   // v1.4: the event logs are read the first time the tab opens
+        }
         void Refresh() { if (scroll != null) keepScroll = scroll.VerticalOffset; Rebuild(); }
 
         public void Rebuild()
@@ -63,6 +67,7 @@ namespace HallowDoctor
                 case "dumps": body = DumpsPage(); break;
                 case "patterns": body = PatternsPage(); break;
                 case "health": body = HealthPage(); break;
+                case "events": body = EventsPage(); break;
                 case "steps": body = StepsPage(); break;
                 case "report": body = ReportPage(); break;
                 case "settings": body = SettingsPage(); break;
@@ -171,6 +176,7 @@ namespace HallowDoctor
             tabs.Children.Add(NavItem("dumps", "Dumps", C.St.DumpFiles.Count.ToString()));
             tabs.Children.Add(NavItem("patterns", "Patterns", null));
             tabs.Children.Add(NavItem("health", "Health", C.St.H != null && C.St.H.Warnings > 0 ? C.St.H.Warnings.ToString() : null));
+            tabs.Children.Add(NavItem("events", "Event log", C.Ev.Read && C.Ev.Important > 0 ? C.Ev.Important.ToString() : null));   // v1.4
             tabs.Children.Add(NavItem("steps", "Next steps", C.Steps.Count(s => !s.Done).ToString()));
             tabs.Children.Add(NavItem("report", "Report", null));
             Grid.SetColumn(tabs, 1); g.Children.Add(tabs);
@@ -202,7 +208,7 @@ namespace HallowDoctor
             }
             else
             {
-                var r = Muted(C.Loading ? "Reading..." : C.LastRead.HasValue ? "Read " + C.LastRead.Value.ToString("HH:mm", CultureInfo.InvariantCulture) + " · F5 refreshes" : "");
+                var r = Muted(C.Ev.Loading ? "Reading Windows' event logs..." + (C.Ev.Seen > 0 ? " " + C.Ev.Seen.ToString("N0", CultureInfo.InvariantCulture) + " events" : "") : C.Loading ? "Reading..." : C.LastRead.HasValue ? "Read " + C.LastRead.Value.ToString("HH:mm", CultureInfo.InvariantCulture) + " · F5 refreshes" : "");
                 r.FontSize = 11; left.Children.Add(r);
             }
             dp.Children.Add(left);
@@ -781,6 +787,156 @@ namespace HallowDoctor
             return sp;
         }
 
+        // ================================================================ v1.4: Event log - "What Windows noticed"
+        // Errors and warnings from Windows' event logs, grouped (Noticed.cs). The messages are shown here only - never in status.json or
+        // the pipe. Click a line for what it means, what you can do, the newest message and every time it happened.
+        public string EvOpen, EvSearch = ""; public bool EvShowAll; bool evSearchFocused;
+        StackPanel evList;
+        UIElement EventsPage()
+        {
+            var sp = PageStack(); var ev = C.Ev;
+            var export = AccentBtn("Export summary...", "Save a plain-text summary where you choose (nothing is uploaded)", ExportEvents); export.IsEnabled = ev.Read;
+            var refresh = Ui.Ghost("Refresh", "Read the event logs again - only what's new (F5)", C.ReadNoticed); refresh.IsEnabled = !ev.Loading;
+            sp.Children.Add(Header("What Windows noticed", "Errors and warnings from Windows' event logs, grouped and in plain words. Read only - nothing is cleared or changed, and the messages stay on this PC.", refresh, export));
+            var now = ev.At ?? (C.SnapMode ? Fmt.Now : DateTime.Now);
+            int imp = ev.Important, noise = ev.Groups.Count(g => g.Noise), errs = ev.Groups.Where(g => g.Level >= 1 && g.Level <= 2).Sum(g => g.Count);
+            sp.Children.Add(Tiles(
+                Tile(ev.Read ? imp.ToString() : "-", "Worth a look", ev.Read ? (imp == 0 ? "nothing that needs you" : "explained below, most serious first") : "not read yet", "triangle-exclamation", Pal.B("#FFB060")),
+                Tile(ev.Read ? errs.ToString("N0", CultureInfo.InvariantCulture) : "-", "Errors", ev.Read ? "critical and error events in " + Noticed.RangeWords(ev.Days).ToLowerInvariant() : "", "circle-xmark", Pal.B("#E05A64")),
+                Tile(ev.Read ? noise.ToString() : "-", "Harmless", "Windows logs these often", "circle-check", Ui.Res("Muted"))));
+
+            // the filters: range, important only / everything, search
+            var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+            foreach (var d in new[] { 1, 7, 30 })
+            {
+                var dd = d; var p = Pill(d == 1 ? "24 hours" : d + " days", C.NoticedDays == d, () => { if (C.NoticedDays != dd) C.SetNoticedDays(dd); else Rebuild(); });
+                p.Margin = new Thickness(0, 0, 4, 8); bar.Children.Add(p);
+            }
+            bar.Children.Add(new Border { Width = 14 });
+            var io = Pill("Important only", !C.S.NoticedEverything, () => C.SetNoticedEverything(false)); io.Margin = new Thickness(0, 0, 4, 8); bar.Children.Add(io);
+            var all = Pill("Everything", C.S.NoticedEverything, () => C.SetNoticedEverything(true)); all.Margin = new Thickness(0, 0, 14, 8); bar.Children.Add(all);
+            var hold = new Grid { Width = 250, Margin = new Thickness(0, 0, 0, 8) };
+            var box = new TextBox { Style = Ui.St("Search"), Text = EvSearch, FontSize = 12.5 };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Search the events");
+            var mag = Ic("magnifying-glass", 13, Ui.Res("Muted")); mag.HorizontalAlignment = HorizontalAlignment.Left; mag.Margin = new Thickness(13, 0, 0, 0); mag.IsHitTestVisible = false;
+            var hint = new TextBlock { Text = "Search names, sources, messages", Foreground = Ui.Res("Muted"), FontSize = 12.5, Margin = new Thickness(35, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = EvSearch.Length == 0 ? Visibility.Visible : Visibility.Collapsed };
+            box.TextChanged += (o, e) => { EvSearch = box.Text; hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; FillEvents(); };
+            box.GotKeyboardFocus += (o, e) => evSearchFocused = true; box.LostKeyboardFocus += (o, e) => evSearchFocused = false;
+            box.KeyDown += (o, e) => { if (e.Key == Key.Escape && box.Text.Length > 0) { box.Text = ""; e.Handled = true; } };
+            if (evSearchFocused) box.Loaded += (o, e) => { box.Focus(); box.CaretIndex = box.Text.Length; };   // a redraw (progress) keeps typing going
+            hold.Children.Add(box); hold.Children.Add(mag); hold.Children.Add(hint);
+            bar.Children.Add(hold);
+            sp.Children.Add(bar);
+
+            evList = new StackPanel(); sp.Children.Add(evList); FillEvents();
+            return Scroller(sp);
+        }
+        static ToggleButton Pill(string text, bool on, Action click)
+        {
+            var b = new ToggleButton { Content = text, Style = Ui.St("Pill"), IsChecked = on };
+            b.Click += (s, e) => click();
+            return b;
+        }
+        // only the list is redrawn while typing a search or opening a line (the search box keeps its focus)
+        void FillEvents()
+        {
+            if (evList == null) return;
+            evList.Children.Clear();
+            var ev = C.Ev; var now = ev.At ?? (C.SnapMode ? Fmt.Now : DateTime.Now);
+            if (!ev.Read)
+            {
+                var w = new StackPanel(); w.Children.Add(Ui.Heading(ev.Loading ? "Reading Windows' event logs..." : "Not read yet"));
+                w.Children.Add(WrapMuted(ev.Loading ? "System, Application and a few more logs - newest first, in the background." : "Press Refresh to read the event logs."));
+                if (ev.Error != null) w.Children.Add(Ui.Small(ev.Error));
+                evList.Children.Add(Ui.Card(w)); return;
+            }
+            var shown = Noticed.Filter(ev.Groups, !C.S.NoticedEverything, EvSearch);
+            var card = new StackPanel();
+            if (shown.Count == 0)
+            {
+                card.Children.Add(Ui.Heading(EvSearch.Trim().Length > 0 ? "Nothing matches \"" + EvSearch.Trim() + "\"" : C.S.NoticedEverything ? "No errors or warnings" : "Nothing worth a look"));
+                var hidden = ev.Groups.Count - Noticed.Filter(ev.Groups, true, "").Count;
+                card.Children.Add(WrapMuted(EvSearch.Trim().Length > 0 ? "Try another word, or \"Everything\"." : C.S.NoticedEverything ? "Windows' event logs have no errors or warnings in this period." :
+                    "Windows logged nothing that needs you in " + Noticed.RangeWords(ev.Days).ToLowerInvariant() + "." + (hidden > 0 ? " " + Fmt.Count(hidden, "harmless or minor line") + " under \"Everything\"." : "")));
+            }
+            else
+            {
+                card.Children.Add(Ui.Label((C.S.NoticedEverything ? "Everything" : "Worth a look") + " - most serious first (" + shown.Count + ")"));
+                var list = EvShowAll ? shown : shown.Take(40).ToList(); bool first = true;
+                foreach (var g in list) { if (!first) card.Children.Add(new Border { Height = 4 }); first = false; card.Children.Add(EventRow(g, now)); }
+                if (shown.Count > 40) { var b = Ui.Ghost(EvShowAll ? "Show fewer" : "Show all " + shown.Count, null, () => { EvShowAll = !EvShowAll; FillEvents(); }); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 10, 0, 0); card.Children.Add(b); }
+            }
+            evList.Children.Add(Ui.Card(card));
+            var foot = Fmt.Count(ev.Events, "event") + " read from " + Fmt.Count(ev.Logs, "log") + " (System, Application and the device, driver and Windows Update logs that exist on this PC), " + Noticed.RangeWords(ev.Days).ToLowerInvariant() + ", read " + Fmt.When(ev.At) + "." +
+                (ev.Capped ? " The busiest logs had more - only the newest " + LogCache.CapFor("System").ToString("N0", CultureInfo.InvariantCulture) + " per log are read." : "") +
+                (!C.S.NoticedEverything ? " \"Important only\" hides known harmless noise and minor warnings Hallow Doctor doesn't know." : "") + " Hallow Doctor never clears a log.";
+            var f = Ui.Small(foot); f.Margin = new Thickness(4, 0, 4, 0); evList.Children.Add(f);
+            if (ev.Error != null) { var e2 = Ui.Small(ev.Error); e2.Margin = new Thickness(4, 4, 4, 0); evList.Children.Add(e2); }
+        }
+        UIElement EventRow(LogGroup g, DateTime now)
+        {
+            bool open = EvOpen == g.Key;
+            var outer = new StackPanel();
+            var head = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(-8, 0, -8, 0), Cursor = Cursors.Hand, ToolTip = open ? "Hide the details" : "What it means, what you can do, every time" };
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            string icon, hex;
+            if (g.Noise) { icon = "circle-check"; hex = "#8F88A0"; }
+            else if (g.Level == 1 || g.Level == 2) { icon = "circle-xmark"; hex = "#E05A64"; }
+            else if (g.Level == 3) { icon = "triangle-exclamation"; hex = "#FFB060"; }
+            else { icon = "plug"; hex = "#8F88A0"; }
+            var ic = Ic(icon, 15, Pal.B(hex)); ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(1, 2, 0, 0); grid.Children.Add(ic);
+            var mid = new StackPanel(); Grid.SetColumn(mid, 1);
+            mid.Children.Add(new TextBlock { Text = g.Title, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res(g.Noise ? "Muted" : "Text"), TextWrapping = TextWrapping.Wrap });
+            var meta = (g.Count > 1 ? "first " + Fmt.When(g.First) + " · last " + Fmt.When(g.Last) : Fmt.When(g.Last)) + " · " + g.Source + (g.Level == 1 ? " · critical" : "");
+            var mt = WrapMuted(meta); mt.Margin = new Thickness(0, 2, 12, 0); mid.Children.Add(mt);
+            grid.Children.Add(mid);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            var cnt = g.Noise ? Chip("Harmless", "#8F88A0", "#8F88A0", 0x22) : g.Count > 1 ? Chip(g.CountWords(now, C.Ev.Days), g.Level <= 2 && g.Level >= 1 ? "#E05A64" : "#FFB060", g.Level <= 2 && g.Level >= 1 ? "#E05A64" : "#E0A030", 0x26) : Chip("once", "#8F88A0", "#8F88A0", 0x22);
+            cnt.Margin = new Thickness(0, 1, 6, 0); right.Children.Add(cnt);
+            if (g.Noise && g.Count > 1) { var c2 = Chip(g.Count.ToString("N0", CultureInfo.InvariantCulture) + "x", "#8F88A0", "#8F88A0", 0x22); c2.Margin = new Thickness(0, 1, 6, 0); right.Children.Add(c2); }
+            var chev = Ic(open ? "chevron-down" : "chevron-right", 11, Ui.Res("Muted")); chev.Margin = new Thickness(2, 5, 0, 0); chev.VerticalAlignment = VerticalAlignment.Top; right.Children.Add(chev);
+            Grid.SetColumn(right, 2); grid.Children.Add(right);
+            head.Child = grid;
+            head.MouseEnter += (s, e) => head.Background = Ui.Res("HoverBg");
+            head.MouseLeave += (s, e) => head.Background = Brushes.Transparent;
+            head.MouseLeftButtonUp += (s, e) => { EvOpen = open ? null : g.Key; FillEvents(); };
+            System.Windows.Automation.AutomationProperties.SetName(head, g.Title);
+            outer.Children.Add(head);
+            if (open) outer.Children.Add(EventDetail(g));
+            return outer;
+        }
+        UIElement EventDetail(LogGroup g)
+        {
+            var sp = new StackPanel { Margin = new Thickness(30, 4, 0, 10) };
+            var what = Wrap(g.What, "Text"); sp.Children.Add(what);
+            var todo = Note(g.Noise ? "circle-check" : "wrench", g.Noise ? "#6ED28C" : "#8F88A0", (g.Noise ? "" : "What you can do: ") + g.Do); ((FrameworkElement)todo).Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(todo);
+            if (g.Word.Page != null)
+            {
+                var name = g.Word.Page == "crashes" ? "Crashes" : g.Word.Page == "health" ? "Health" : g.Word.Page == "dumps" ? "Dumps" : "Patterns (drivers)";
+                var page = g.Word.Page;
+                var b = Ui.Ghost("Open " + name, null, () => Go(page)); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(0, 8, 0, 0); sp.Children.Add(b);
+            }
+            sp.Children.Add(Row("Source", LogWords.Short(g.Provider) + ", event " + g.Id + " (" + g.LevelText.ToLowerInvariant() + ") in " + string.Join(", ", g.Logs.Select(LogWords.LogName))));
+            if (g.Subject != null) sp.Children.Add(Row("About", g.Subject));
+            var ml = Ui.Label(g.Count > 1 ? "The newest message" : "The message"); ml.Margin = new Thickness(0, 10, 0, 2); sp.Children.Add(ml);
+            var msg = (g.Message ?? "").Trim(); if (msg.Length > 2000) msg = msg.Substring(0, 2000) + "...";
+            sp.Children.Add(CodeBox(msg.Length == 0 ? "(Windows has no text for this event.)" : msg));
+            var tl = Ui.Label(g.Count == 1 ? "When" : "Every time (" + g.Count.ToString("N0", CultureInfo.InvariantCulture) + ", newest first)"); tl.Margin = new Thickness(0, 10, 0, 2); sp.Children.Add(tl);
+            foreach (var line in g.TimesByDay(200)) { var tw = WrapMuted(line); tw.Margin = new Thickness(0, 1, 0, 1); sp.Children.Add(tw); }
+            if (g.Count > 200) sp.Children.Add(Ui.Small("and " + (g.Count - 200).ToString("N0", CultureInfo.InvariantCulture) + " earlier."));
+            return sp;
+        }
+        void ExportEvents()
+        {
+            if (C.SnapMode || !C.Ev.Read) return;
+            var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "What Windows noticed " + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt", Filter = "Text (*.txt)|*.txt", DefaultExt = ".txt" };
+            if (dlg.ShowDialog(this) != true) return;
+            try { File.WriteAllText(dlg.FileName, C.NoticedSummary(), new System.Text.UTF8Encoding(false)); C.Say("Summary saved."); } catch (Exception e) { C.Say("Couldn't save the summary: " + Crash.NoPaths(e.Message)); }
+        }
+
         // ================================================================ Next steps
         UIElement StepsPage()
         {
@@ -907,6 +1063,7 @@ namespace HallowDoctor
         }
         public static readonly string[] PoweredBy = {
             "Crashes and unexpected shutdowns: Windows' event log (System, and Application when app crashes are on), read only. The background watcher reads the same log.",
+            "Event log tab: Windows' event logs (System, Application and the device, driver and Windows Update logs), read only, explained from Hallow Doctor's own offline table.",
             "Dump analysis: Microsoft's Debugging Tools for Windows (cdb.exe), if you installed it. Symbols: Microsoft's public symbol server (msdl.microsoft.com), only when symbol download is on.",
             "Health: Windows Management Instrumentation (BIOS, RAM, disks, Reliability Monitor), Windows Memory Diagnostic and Windows' hardware error (WHEA) events.",
             "Copying dumps (or the memory dump) and reading SATA SMART: one Windows admin prompt for Hallow Doctor's own helper, only when you click.",

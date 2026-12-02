@@ -6,7 +6,7 @@
 //   HallowDoctor.exe --helper <plan> <sha>    the elevated dump-copy helper (started by the app itself, with Windows' admin prompt)
 //   HallowDoctor.exe --watch                  the background crash watcher (v1.2; only while "Watch for new crashes" is on - no window)
 //   HallowDoctor.exe new                      the window, on the crash the watcher noticed
-//   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC
+//   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC (v1.4: the Event log tab too)
 //   HallowDoctor.exe --probe                  read-only counts from this PC's event log and WMI (developer check; changes nothing)
 using System;
 using System.Collections.Generic;
@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.3.1";
+        public const string Version = "1.4";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -110,8 +110,9 @@ namespace HallowDoctor
     public class Sources
     {
         public IEventSource Events; public IHealthSource Health; public IFileFacts Facts; public bool IsFake;
-        public static Sources Real() { return new Sources { Events = new RealEvents(), Health = new RealHealth(), Facts = new RealFileFacts() }; }
-        public static Sources TestMode() { return new Sources { Events = FakeEvents.FromFolder(Paths.FakeEvents), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true }; }
+        public ILogSource Logs;   // v1.4: the Event log tab (errors and warnings of System, Application and a few more logs)
+        public static Sources Real() { return new Sources { Events = new RealEvents(), Health = new RealHealth(), Facts = new RealFileFacts(), Logs = new RealLogSource() }; }
+        public static Sources TestMode() { return new Sources { Events = FakeEvents.FromFolder(Paths.FakeEvents), Health = Demo.Health(), Facts = Demo.Facts(), Logs = Demo.Logs(DateTime.Now), IsFake = true }; }
     }
 
     public class Controller
@@ -139,6 +140,7 @@ namespace HallowDoctor
             Fresh = WatchState.Load().Pending;
             Win = new MainWindow(this); if (page != null) Win.Page = Win.KnownPage(page) && page != "new" ? page : "crashes";
             Win.Show();
+            if (Win.Page == "events") ReadNoticed();   // v1.4: started on the Event log tab
             StartLiveWatch();
             var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; look.Tick += (s, e) => ApplyLook(false); look.Start();
             ShowCrashNotice();
@@ -152,6 +154,7 @@ namespace HallowDoctor
         // ================================================================ reading (read only)
         public void Refresh()
         {
+            if (Ev.Read) ReadNoticed();   // v1.4: the Event log tab - only what's new since the last read
             if (Loading) return;
             Loading = true; Fire();
             new Thread(() =>
@@ -427,6 +430,52 @@ namespace HallowDoctor
             S.Marks.RemoveAll(x => x.Text == m.Text && x.Date == m.Date); S.Save(); Recompute(false); Fire();
         }
 
+        // ================================================================ v1.4: "What Windows noticed" (the Event log tab) - read only, off the UI thread
+        public class NoticedState
+        {
+            public List<LogGroup> Groups = new List<LogGroup>(); public int Events, Logs, Days = 7, Seen; public bool Read, Loading, Capped; public string Error; public DateTime? At;
+            public int Important { get { return Groups.Count(g => g.Important); } }
+        }
+        public NoticedState Ev = new NoticedState();
+        readonly LogCache logCache = new LogCache();
+        public int NoticedDays { get { var d = S.NoticedDays; return d == 1 || d == 7 || d == 30 ? d : 7; } }
+        // reads the logs in the background: the first time (or for a longer range) everything in range, after that only newer records
+        public void ReadNoticed()
+        {
+            if (Ev.Loading || Src.Logs == null) return;
+            if (SnapMode) { LoadNoticedNow(); Fire(); return; }
+            Ev.Loading = true; Ev.Seen = 0; Fire();
+            var days = NoticedDays; var now = DateTime.Now; var src = Src.Logs;
+            new Thread(() =>
+            {
+                List<LogEntry> all = null; List<LogGroup> groups = null; string err = null;
+                try { all = logCache.Update(src, days, now, n => ui.BeginInvoke(new Action(() => { Ev.Seen = n; Fire(); }))); groups = Noticed.Group(all); }
+                catch (Exception e) { err = "Couldn't read the event logs: " + Crash.NoPaths(e.Message); }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Ev.Loading = false;
+                    if (groups != null) { Ev.Groups = groups; Ev.Events = all.Count; Ev.Days = days; Ev.Read = true; Ev.At = now; Ev.Capped = logCache.Capped; Ev.Logs = logCache.Logs; Ev.Error = logCache.Error; }
+                    else Ev.Error = err;
+                    if (NoticedDays != days) ReadNoticed();   // the range changed while reading
+                    Fire();
+                }));
+            }) { IsBackground = true, Name = "event logs" }.Start();
+        }
+        // the same, right away (--snap and tests)
+        public void LoadNoticedNow()
+        {
+            var now = SnapMode ? Fmt.Now : DateTime.Now; var days = NoticedDays;
+            var all = logCache.Update(Src.Logs, days, now, null);
+            Ev.Groups = Noticed.Group(all); Ev.Events = all.Count; Ev.Days = days; Ev.Read = true; Ev.At = now; Ev.Capped = logCache.Capped; Ev.Logs = logCache.Logs; Ev.Error = logCache.Error;
+        }
+        public void SetNoticedDays(int days) { S.NoticedDays = days; S.Save(); if (SnapMode) { LoadNoticedNow(); Fire(); } else ReadNoticed(); }
+        public void SetNoticedEverything(bool on) { S.NoticedEverything = on; S.Save(); Fire(); }
+        // "Export summary...": the plain-text summary (the window saves it only where you choose)
+        public string NoticedSummary()
+        {
+            return Noticed.Export(Ev.Groups, Ev.Days, Ev.At ?? (SnapMode ? Fmt.Now : DateTime.Now), Ev.Events, SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current());
+        }
+
         // ================================================================ look
         public void ApplyLook(bool force)
         {
@@ -447,7 +496,7 @@ namespace HallowDoctor
         // ================================================================ the family pipe (counts only)
         bool OnUi(Action a) { var op = ui.BeginInvoke(a); return op.Wait(TimeSpan.FromSeconds(10)) == DispatcherOperationStatus.Completed; }
         static string Ok(Dictionary<string, object> d) { return "ok " + Family.Json(d); }
-        public static readonly string[] Pages = { "crashes", "dumps", "patterns", "health", "steps", "report", "settings", "new" };
+        public static readonly string[] Pages = { "crashes", "dumps", "patterns", "health", "events", "steps", "report", "settings", "new" };
         public string Command(string line)
         {
             var l = (line ?? "").Trim(); if (l.Length == 0) return "error no command";
@@ -472,7 +521,7 @@ namespace HallowDoctor
         {
             Func<string, string, Dictionary<string, object>> it = (id, label) => new Dictionary<string, object> { { "id", id }, { "label", label } };
             var items = new List<object>(); if (Fresh != null) items.Add(it("new", "New crash - analyse it"));
-            return items.Concat(new List<object> { it("crashes", "Crashes (" + St.F.Incidents.Count + ")"), it("patterns", "Patterns"), it("health", "Health"), it("steps", "Next steps (" + Steps.Count(s => !s.Done) + ")"),
+            return items.Concat(new List<object> { it("crashes", "Crashes (" + St.F.Incidents.Count + ")"), it("patterns", "Patterns"), it("health", "Health"), it("events", "What Windows noticed"), it("steps", "Next steps (" + Steps.Count(s => !s.Done) + ")"),
                 new Dictionary<string, object> { { "id", "-" } }, it("refresh", "Refresh"), it("settings", "Settings") }).ToList();
         }
         public string Invoke(string id)
@@ -493,6 +542,7 @@ namespace HallowDoctor
                 { "wheaErrors", f.Whea.Count }, { "memTest", mt == null ? "none" : mt.Passed == true ? "pass" : mt.Passed == false ? "fail" : "unknown" },
                 { "healthWarnings", h == null ? 0 : h.Warnings }, { "openSteps", Steps.Count(s => !s.Done) },
                 { "watching", S.WatchCrashes }, { "newCrash", Fresh != null }, { "crashFreeDays", Streak.Current(f, DateTime.Now) }, { "changesMarked", S.Marks.Count },
+                { "eventLogRead", Ev.Read }, { "eventLogGroups", Ev.Groups.Count }, { "eventLogImportant", Ev.Important },   // v1.4: counts only - never a message, name or path
                 { "loading", Loading }, { "busy", Busy }, { "look", Look.IsLight ? "light" : "dark" }, { "lastCrash", Crash.Last().HasValue ? Family.Time(Crash.Last().Value) : null } });
         }
         static string LastBlueScreen(Findings f) { var t = f.Incidents.Where(i => i.BlueScreen).Select(i => (DateTime?)i.Time).Max(); return t.HasValue ? Family.Time(t.Value) : null; }

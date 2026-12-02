@@ -217,5 +217,44 @@ HALLOW_CXR_END
             return new SmartResult { Read = new DateTime(2026, 3, 23, 14, 20, 0).ToString("s"), Disks = new List<SmartDisk> { SmartParse.Disk(raw) } };
         }
         public static MemDumpInfo MemDump() { return new MemDumpInfo { Size = 2684354560L, Written = D(22, 2, 38) }; }
+
+        // ---------------------------------------------------------------- v1.4: the Event log tab's made-up events (relative to `now`)
+        // a USB device dropping off 40 times today, a broken updater service, a freezing photo editor, a disk with a bad block, the
+        // usual noise (DCOM 10016, Schannel, time sync), an update that failed (in two logs - counted once) and two unknown sources
+        public static FakeLogSource Logs(DateTime now)
+        {
+            var f = new FakeLogSource();
+            Func<double, DateTime> ago = min => now.AddMinutes(-min);
+            const string Sys = "System", App = "Application", Wdf = "Microsoft-Windows-DriverFrameworks-UserMode/Operational", Wu = "Microsoft-Windows-WindowsUpdateClient/Operational";
+            for (int i = 0; i < 40; i++) f.Add(Wdf, "Microsoft-Windows-DriverFrameworks-UserMode", 2100, 4, ago(5 + i * 17), "Received a Pnp or Power operation (27, 23) for device USB\\VID_1A2B&PID_3C4D\\5&2F00A1&0&4.");
+            for (int i = 0; i < 6; i++) f.Add(Wdf, "Microsoft-Windows-DriverFrameworks-UserMode", 2100, 4, ago(9 + i * 90), "Received a Pnp or Power operation (27, 0) for device USB\\VID_1A2B&PID_3C4D\\5&2F00A1&0&4.");   // a start, not an unplug - left out
+            for (int i = 0; i < 12; i++) f.Add(Sys, "Service Control Manager", 7000, 2, ago(70 + i * 610), "The Contoso Updater service failed to start due to the following error: \r\nThe system cannot find the file specified.", "Contoso Updater", "%%2");
+            for (int i = 0; i < 2; i++) f.Add(Sys, "Service Control Manager", 7031, 2, ago(400 + i * 2900), "The Fabrikam Sync service terminated unexpectedly.  It has done this " + (i + 1) + " time(s).  The following corrective action will be taken in 60000 milliseconds: Restart the service.", "Fabrikam Sync", (i + 1).ToString(), "60000", "1", "Restart the service");
+            for (int i = 0; i < 3; i++) f.Add(App, "Application Hang", 1002, 2, ago(200 + i * 1500), "The program photoeditor.exe version 2.4.1.0 stopped interacting with Windows and was closed.", "photoeditor.exe", "2.4.1.0", "3f2c", "01db2a");
+            for (int i = 0; i < 2; i++) f.Add(App, "Application Error", 1000, 2, ago(900 + i * 3000), "Faulting application name: game.exe, version: 1.0.0.0\r\nFaulting module name: d3d12core.dll", "game.exe", "1.0.0.0", "65f0a1b2", "d3d12core.dll");
+            f.Add(Sys, "disk", 7, 2, ago(2600), "The device, \\Device\\Harddisk1\\DR1, has a bad block.", "\\Device\\Harddisk1\\DR1");
+            for (int i = 0; i < 4; i++) f.Add(Sys, "storahci", 129, 3, ago(2590 + i * 3), "Reset to device, \\Device\\RaidPort0, was issued.", "\\Device\\RaidPort0");
+            f.Add(Sys, "Microsoft-Windows-Kernel-Power", 41, 1, ago(5200), "The system has rebooted without cleanly shutting down first. This error could be caused if the system stopped responding, crashed, or lost power unexpectedly.", "0", "0x0");
+            f.Add(Sys, "EventLog", 6008, 2, ago(5199), "The previous system shutdown at 01:12:40 was unexpected.", "01:12:40", "22/03/2026");
+            for (int i = 0; i < 2; i++) f.Add(Sys, "Display", 4101, 3, ago(3100 + i * 40), "Display driver nvlddmkm stopped responding and has successfully recovered.", "nvlddmkm", "");
+            for (int i = 0; i < 3; i++) f.Add(Sys, "Microsoft-Windows-WHEA-Logger", 19, 3, ago(1800 + i * 1440), "A corrected hardware error has occurred.\r\nComponent: Processor Core\r\nError Source: Corrected Machine Check", "1", "6");
+            f.Add(Sys, "Microsoft-Windows-Kernel-Processor-Power", 37, 3, ago(4100), "The speed of processor 6 in group 0 is being limited by system firmware. The processor has been in this reduced performance state for 71 seconds since the last report.", "6", "0", "71");
+            f.Add(Sys, "Microsoft-Windows-Resource-Exhaustion-Detector", 2004, 3, ago(4500), "Windows successfully diagnosed a low virtual memory condition. The following programs consumed the most virtual memory: photoeditor.exe (6120) consumed 9412018176 bytes.");
+            foreach (var t in new[] { ago(1300), ago(5800) })
+            {
+                var m = "Installation Failure: Windows failed to install the following update with error 0x80070002: 2026-03 Cumulative Update for Windows 11 (KB5099999).";
+                f.Add(Sys, "Microsoft-Windows-WindowsUpdateClient", 20, 2, t, m, "0x80070002", "2026-03 Cumulative Update for Windows 11 (KB5099999)");
+                f.Add(Wu, "Microsoft-Windows-WindowsUpdateClient", 20, 2, t, m, "0x80070002", "2026-03 Cumulative Update for Windows 11 (KB5099999)");
+            }
+            var clsids = new[] { "{2593F8B9-4EAF-457C-B68A-50F6B8EA6B54}", "{D63B10C5-BB46-4990-A94F-E40B9D520160}", "{6B3B8D23-FA8D-40B9-8DBD-B950333E2C52}" };
+            for (int i = 0; i < 25; i++) f.Add(Sys, "Microsoft-Windows-DistributedCOM", 10016, 3, ago(30 + i * 380), "The application-specific permission settings do not grant Local Activation permission for the COM Server application with CLSID " + clsids[i % 3] + " and APPID {15C20B67-12E7-4BB6-92BB-7AFF07997402} to the user NT AUTHORITY\\LOCAL SERVICE SID (S-1-5-19) from address LocalHost (Using LRPC).", "application-specific", "Local", "Activation", clsids[i % 3]);
+            for (int i = 0; i < 8; i++) f.Add(Sys, "Schannel", 36887, 2, ago(110 + i * 700), "A fatal alert was received from the remote endpoint. The TLS protocol defined fatal alert code is " + (i % 2 == 0 ? "46" : "40") + ".", i % 2 == 0 ? "46" : "40");
+            for (int i = 0; i < 2; i++) f.Add(Sys, "Microsoft-Windows-Time-Service", 134, 3, ago(3000 + i * 1440), "NtpClient was unable to set a manual peer to use as a time source because of DNS resolution error on 'time.example.test'. NtpClient will try again in 15 minutes.");
+            for (int i = 0; i < 3; i++) f.Add(Sys, "Microsoft-Windows-Kernel-PnP", 219, 3, ago(5190 + i), "The driver \\Driver\\WUDFRd failed to load for the device SWD\\WPDBUSENUM\\_??_USBSTOR#Disk&Ven_Contoso.");
+            for (int i = 0; i < 4; i++) f.Add(App, "Microsoft-Windows-User Profiles Service", 1530, 3, ago(800 + i * 1440), "Windows detected your registry file is still in use by other applications or services. The file will be unloaded now.");
+            for (int i = 0; i < 6; i++) f.Add(App, "Contoso Telemetry", 1201, 3, ago(60 + i * 900), "Upload batch " + (1200 + i * 37) + " failed after " + (i % 3 + 2) + " retries (code 0x8007" + (2000 + i) + ").");
+            f.Add(App, "Fabrikam.Agent", 3, 2, ago(2200), "Agent could not open its settings store; using defaults.");
+            return f;
+        }
     }
 }

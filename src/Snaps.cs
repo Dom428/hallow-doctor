@@ -1,6 +1,7 @@
 // Hallow Doctor - "--snap <folder>": every page drawn to PNGs in dark and light, at 1200 and 880 px wide, from the made-up PC in
 // Demo.cs (no event log, WMI, disk or dump of this PC is read; nothing is saved; no pipe; no cdb run). v1.2 adds the new-crash card
-// (before and after its dump is analysed) and the watcher's notification (360 px, and 300 px for narrow).
+// (before and after its dump is analysed) and the watcher's notification (360 px, and 300 px for narrow). v1.4 adds the Event log tab
+// (made-up events from Demo.Logs - no log of this PC is read).
 using System;
 using System.IO;
 using System.Linq;
@@ -41,6 +42,14 @@ namespace HallowDoctor
                     Shot(dir, "health-new-" + tag, wide, 0, w => w.Go("health"), true, c => { c.St.F.Whea.AddRange(Demo.Whea()); c.St.Smart = Demo.Smart(); c.Recompute(true); });
                     Shot(dir, "patterns-age-" + tag, wide, 0, w => w.Go("patterns"), true, c => { c.St.Dumps.Add(Demo.ThreadDump()); c.St.DumpFiles.Add(Demo.ThreadDumpFile); c.St.F.Whea.AddRange(Demo.Whea()); c.Recompute(true); });
                     Shot(dir, "steps-new-" + tag, wide, 0, w => w.Go("steps"), false, c => { c.St.DumpFiles.Clear(); c.St.Dumps.Clear(); c.St.MemDump = Demo.MemDump(); c.St.F.Whea.AddRange(Demo.Whea()); c.St.Smart = Demo.Smart(); c.Recompute(true); });
+                    // v1.4: the Event log tab ("What Windows noticed") from made-up events: important only, a line opened, everything, a search
+                    Shot(dir, "events-" + tag, wide, h, w => w.Go("events"), true, c => c.LoadNoticedNow());
+                    Shot(dir, "events-full-" + tag, wide, 0, w => w.Go("events"), true, c => c.LoadNoticedNow());
+                    Shot(dir, "events-open-" + tag, wide, 0, w => { w.EvOpen = Controller.Current.Ev.Groups.First(g => g.Id == 2100).Key; w.Go("events"); }, true, c => c.LoadNoticedNow());
+                    Shot(dir, "events-service-" + tag, wide, 0, w => { w.EvOpen = Controller.Current.Ev.Groups.First(g => g.Id == 7000).Key; w.Go("events"); }, true, c => c.LoadNoticedNow());
+                    Shot(dir, "events-everything-" + tag, wide, 0, w => w.Go("events"), true, c => { c.S.NoticedEverything = true; c.S.NoticedDays = 30; c.LoadNoticedNow(); });
+                    Shot(dir, "events-search-" + tag, wide, h, w => { w.EvSearch = "photoeditor"; w.Go("events"); }, true, c => c.LoadNoticedNow());
+                    Shot(dir, "events-empty-" + tag, wide, h, w => w.Go("events"), true, c => { c.Src.Logs = new FakeLogSource(); c.LoadNoticedNow(); });
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
                 // v1.3.1: Hallow Doctor's own dialog (no more Windows message boxes) over the page, normal and narrow, and on its own
@@ -64,7 +73,7 @@ namespace HallowDoctor
         static void Shot(string dir, string name, double wide, double h, Action<MainWindow> setup, bool analysed) { Shot(dir, name, wide, h, setup, analysed, null); }
         static void Shot(string dir, string name, double wide, double h, Action<MainWindow> setup, bool analysed, Action<Controller> tweak)
         {
-            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true };
+            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), Logs = Demo.Logs(Demo.Today), IsFake = true };
             var c = new Controller(src, new DoctorSettings { ShowAppCrashes = true, Changes = Demo.Changes() }, true);
             c.St = Demo.State(analysed); c.LastRead = Demo.Today; c.Recompute(false);
             if (tweak != null) tweak(c);
@@ -75,7 +84,7 @@ namespace HallowDoctor
         // v1.3.1: a dialog as it shows over the Crashes page - it really waits; the snapshot is taken from inside, then it answers its safe choice
         static void Dialog(string dir, string name, double wide, double h, Action<MainWindow> ask)
         {
-            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true };
+            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), Logs = Demo.Logs(Demo.Today), IsFake = true };
             var c = new Controller(src, new DoctorSettings { ShowAppCrashes = true, Changes = Demo.Changes() }, true);
             c.St = Demo.State(true); c.LastRead = Demo.Today; c.Recompute(false);
             var w = new MainWindow(c); c.Win = w; w.Go("crashes");
