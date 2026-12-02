@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.3.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -239,12 +239,15 @@ namespace HallowDoctor
         }
         // v1.3: the memory dump (C:\Windows\MEMORY.DMP) - only offered when there are no small dumps; asks first, with its size and why
         // it must stay on this PC, then the same one-UAC helper (task "copy-memory-dump")
+        public static string MemoryDumpText(MemDumpInfo m)
+        {
+            return "C:\\Windows\\MEMORY.DMP - " + Fmt.Size(m.Size) + ", written " + Fmt.When(m.Written) + ".\n\n" +
+                "- It's large: copying needs " + Fmt.Size(m.Size) + " of free space (plus 1 GB to spare) and can take several minutes.\n- " + MemDumpInfo.Warning + "\n\nWindows asks for admin once. Nothing else is changed; the original stays where it is.";
+        }
         public void CopyMemoryDump(Window owner)
         {
             var m = St.MemDump; if (Busy || SnapMode || m == null) return;
-            var msg = "Copy Windows' memory dump to Hallow Doctor's folder?\n\nC:\\Windows\\MEMORY.DMP - " + Fmt.Size(m.Size) + ", written " + Fmt.When(m.Written) + ".\n\n" +
-                "- It's large: copying needs " + Fmt.Size(m.Size) + " of free space (plus 1 GB to spare) and can take several minutes.\n- " + MemDumpInfo.Warning + "\n\nWindows asks for admin once. Nothing else is changed; the original stays where it is.";
-            if ((owner != null || !Paths.TestMode) && MessageBox.Show(owner, msg, "Copy the memory dump", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            if ((owner != null || !Paths.TestMode) && !HallowDialog.Confirm(owner, "Copy Windows' memory dump to Hallow Doctor's folder?", MemoryDumpText(m), "Copy the dump", "Cancel", false)) return;
             var el = Launcher as ElevatedLauncher; if (el != null) el.WaitMinutes = 90;
             Copying = true; Progress = "Waiting for the admin prompt... (then copying " + Fmt.Size(m.Size) + ")"; Fire();
             new Thread(() =>
@@ -340,7 +343,7 @@ namespace HallowDoctor
         public void ScheduleMemTest(Window owner)
         {
             if (SnapMode || Paths.TestMode) { Say("Test mode: Windows Memory Diagnostic would open now (nothing was started)."); return; }
-            if (MessageBox.Show(owner, "Open Windows Memory Diagnostic?\n\nWindows asks for admin, then lets you choose \"Restart now and check for problems\" or \"Check for problems the next time I start my computer\". Save your work first if you pick restart now. The test takes about 20-60 minutes; the result shows after Windows starts again (and on Hallow Doctor's Health page).", "Memory test", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) return;
+            if (!HallowDialog.Confirm(owner, "Open Windows Memory Diagnostic?", "Windows asks for admin, then lets you choose \"Restart now and check for problems\" or \"Check for problems the next time I start my computer\". Save your work first if you pick restart now. The test takes about 20-60 minutes; the result shows after Windows starts again (and on Hallow Doctor's Health page).", "Open Memory Diagnostic", "Cancel", false)) return;
             try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "mdsched.exe")) { UseShellExecute = true }); }
             catch (System.ComponentModel.Win32Exception e) { if (e.NativeErrorCode != 1223) Say("Couldn't open Windows Memory Diagnostic: " + Crash.NoPaths(e.Message)); }
             catch (Exception e) { Say("Couldn't open Windows Memory Diagnostic: " + Crash.NoPaths(e.Message)); }
@@ -420,7 +423,7 @@ namespace HallowDoctor
         public void RemoveChange(ChangeMark m, Window owner)
         {
             if (m == null) return;
-            if (!SnapMode && MessageBox.Show(owner, "Remove the mark \"" + m.Text + "\" (" + Fmt.Date(m.When) + ")?\n\nOnly this note is removed - nothing on the PC changes.", "Hallow Doctor", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            if (!SnapMode && !HallowDialog.Confirm(owner, "Remove the mark \"" + m.Text + "\" (" + Fmt.Date(m.When) + ")?", "Only this note is removed - nothing on the PC changes.", "Remove mark", "Keep it", true)) return;
             S.Marks.RemoveAll(x => x.Text == m.Text && x.Date == m.Date); S.Save(); Recompute(false); Fire();
         }
 
@@ -533,8 +536,8 @@ namespace HallowDoctor
         public void InstallUpdate(Window owner)
         {
             if (pending == null) return;
-            if (Busy) { MessageBox.Show(owner, "Dumps are being copied or analysed - update when that's done.", "Update Hallow Doctor"); return; }
-            if (MessageBox.Show(owner, "Install Hallow Doctor v" + Updater.Ver(pending.Version) + " now?\n\nIt downloads from Hallow's release page, checks the file, and reopens by itself.", "Update Hallow Doctor", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (Busy) { HallowDialog.Info(owner, "Update when the dumps are done", "Dumps are being copied or analysed - update when that's done."); return; }
+            if (!HallowDialog.Confirm(owner, "Install Hallow Doctor v" + Updater.Ver(pending.Version) + " now?", "It downloads from Hallow's release page, checks the file, and reopens by itself.", "Install update", "Not now", false)) return;
             var r = pending; UpdateText = "Updating..."; Fire();
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => { UpdateText = err ?? "Installing - Hallow Doctor reopens by itself."; Fire(); })); }) { IsBackground = true }.Start();
         }

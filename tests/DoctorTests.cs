@@ -12,8 +12,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace HallowDoctor.Tests
@@ -60,6 +64,7 @@ namespace HallowDoctor.Tests
                 WheaDetails();
                 SataSmart();
                 MemoryDump();
+                Dialogs();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }
@@ -748,6 +753,89 @@ namespace HallowDoctor.Tests
             File.Delete(pf);
             Ok(Throws(() => new ElevatedLauncher { WaitMinutes = 90 }.Run("x.exe", "p", "s")), "still no admin prompt in test mode");
             File.Delete(to); File.Delete(src);
+        }
+
+        // ================================================================ v1.3.1: Hallow Doctor's own dialog in place of the Windows message boxes
+        // The dialog really waits (its nested frame) and is answered by the test hook. Real flows: a mark is removed only after
+        // "Remove mark"; closing while busy is only ever answered "Keep running" (never Quit); nothing outside the test folder is touched.
+        static void Dialogs()
+        {
+            var here = Path.GetDirectoryName(Path.GetFullPath(Process.GetCurrentProcess().MainModule.FileName));
+            var src = Path.Combine(Path.GetDirectoryName(here), "src");
+            if (Directory.Exists(src))
+            {
+                var hits = new List<string>();
+                foreach (var f in Directory.GetFiles(src, "*.cs"))
+                {
+                    var lines = File.ReadAllLines(f);
+                    for (int i = 0; i < lines.Length; i++) if (Regex.IsMatch(lines[i], @"MessageBox\s*\.\s*Show") && !lines[i].Contains("last-resort")) hits.Add(Path.GetFileName(f) + ":" + (i + 1));
+                }
+                Ok(hits.Count == 0, "no Windows message box call in src (" + (hits.Count == 0 ? "none" : string.Join(", ", hits)) + ")");
+            }
+            else Ok(false, "src folder next to tests: " + src);
+            Func<string, bool> usesBox = file =>
+            {
+                if (!File.Exists(file)) return true;
+                var bytes = File.ReadAllBytes(file); var needle = Encoding.ASCII.GetBytes("MessageBox\0");
+                for (int i = 0; i + needle.Length <= bytes.Length; i++) { int j = 0; while (j < needle.Length && bytes[i + j] == needle[j]) j++; if (j == needle.Length) return true; }
+                return false;
+            };
+            Ok(!usesBox(Path.Combine(Path.GetDirectoryName(here), "HallowDoctor.exe")) && !usesBox(Process.GetCurrentProcess().MainModule.FileName), "HallowDoctor.exe and the tests don't reference MessageBox at all");
+
+            Fmt.Now = Demo.Today;
+            var c = new Controller(new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = new Facts(), IsFake = true }, new DoctorSettings { Changes = Demo.Changes() }, false);
+            c.St = Demo.State(true); c.LastRead = Demo.Today; c.Recompute(false);
+            var w = new MainWindow(c); c.Win = w;
+            var keepOff = HallowDialog.Offscreen; HallowDialog.Offscreen = true;
+            int seen = 0, forced = 0; HallowDialog last = null;
+            Func<Func<HallowDialog, int>, Action, HallowDialog> run = (answer, show) =>
+            {
+                last = null;
+                HallowDialog.Shown = d => { seen++; last = d; int a = answer(d); if (a >= 0) d.Press(a); if (d.Waiting) { forced++; d.Cancel(); } };
+                try { show(); } finally { HallowDialog.Shown = null; }
+                return last;
+            };
+            Func<HallowDialog, Key, int> key = (d, k) => { var e = new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, k) { RoutedEvent = Keyboard.PreviewKeyDownEvent }; d.Card.RaiseEvent(e); return -1; };
+            try
+            {
+                int marks = c.S.Marks.Count; var mk = c.S.Marks[0];
+                var d1 = run(d => d.Safe, () => c.RemoveChange(mk, w));
+                Ok(d1 != null && d1.Title.StartsWith("Remove the mark \"" + mk.Text + "\"") && d1.Danger && d1.Labels.SequenceEqual(new[] { "Remove mark", "Keep it" }) && !d1.InWindow, "removing a mark asks first, inside the window: [Remove mark (red)] [Keep it]");
+                Ok(c.S.Marks.Count == marks, "Keep it: the mark stays");
+                Ok(w.Content is DockPanel && ((DockPanel)w.Content).IsEnabled, "the window gets its own content back, switched on");
+                bool still = false, moved = false;
+                run(d => { var before = w.Content; w.Go("patterns"); var lay = d.Card.Parent as Grid; still = d.Waiting; moved = w.Content != before && lay != null && lay.Parent == w.Content; return d.Safe; }, () => c.RemoveChange(mk, w));
+                Ok(still && moved && c.S.Marks.Count == marks && w.Content is DockPanel, "the page redraws while asking (progress): still asking, the dimmed layer moves onto the new page");
+                run(d => key(d, Key.Escape), () => c.RemoveChange(mk, w));
+                Ok(forced == 0 && c.S.Marks.Count == marks, "Esc = Keep it");
+                run(d => key(d, Key.Enter), () => c.RemoveChange(mk, w));
+                Ok(forced == 0 && c.S.Marks.Count == marks, "Enter with nothing focused = Keep it, never the remove");
+                run(d => 0, () => c.RemoveChange(mk, w));
+                Ok(c.S.Marks.Count == marks - 1 && !c.S.Marks.Contains(mk), "Remove mark: removed");
+
+                // closing while dumps are copied: asks; Keep running keeps the window (and never quits); X again while asking = Keep running
+                c.Copying = true; int closed = 0; w.Closed += (s, e) => closed++;
+                Action closeNow = () => { w.Close(); Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(() => { })); };   // the question comes right after Closing
+                var d2 = run(d => d.Safe, closeNow);
+                Ok(d2 != null && d2.Title.StartsWith("Close while dumps") && d2.Danger && d2.Labels.SequenceEqual(new[] { "Close anyway", "Keep running" }) && closed == 0, "closing while busy asks first: [Close anyway (red)] [Keep running] - Keep running keeps it open");
+                int before2 = forced;
+                var d3 = run(d => { w.Close(); return -1; }, closeNow);
+                Ok(d3 != null && forced == before2 && closed == 0, "closing again while it asks = Keep running (no second question)");
+                c.Copying = false;
+
+                // a note has one button; the memory test never asks or opens in test mode
+                Ok(run(d => 0, () => HallowDialog.Info(w, "Update when the dumps are done", "Dumps are being copied or analysed - update when that's done.")).Labels.Length == 1, "a note has one button");
+                int s0 = seen; c.ScheduleMemTest(w); Ok(seen == s0, "test mode: Memory Diagnostic doesn't ask or open");
+                Ok(seen == 8, "every dialog above was really shown (" + seen + ")");
+            }
+            finally { HallowDialog.Shown = null; HallowDialog.Offscreen = keepOff; c.Copying = false; w.ClosingForQuit = true; w.Close(); }
+        }
+        class NoSource : PresentationSource   // a key event needs an input source; the card only reads the key
+        {
+            Visual root;
+            public override Visual RootVisual { get { return root; } set { root = value; } }
+            public override bool IsDisposed { get { return false; } }
+            protected override CompositionTarget GetCompositionTargetCore() { return null; }
         }
 
         // ================================================================ optional, opt-in only: cdb on a dump you name, read only, local symbols only

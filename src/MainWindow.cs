@@ -30,10 +30,19 @@ namespace HallowDoctor
             Closing += (s, e) =>
             {
                 if (ClosingForQuit) return;
-                if (C.Busy && MessageBox.Show(this, "Dumps are being copied or analysed. Close anyway? (Analysis stops; what's done is kept.)", "Hallow Doctor", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { e.Cancel = true; return; }
-                e.Cancel = true; C.Quit();
+                e.Cancel = true;
+                if (HallowDialog.IsOpen) return;   // v1.3.1: closed while a question is open - the question answers its safe choice (it listens for this)
+                if (C.Busy) { Dispatcher.BeginInvoke(new Action(AskClose)); return; }   // v1.3.1: asked after Closing is over (the dialog waits in the window)
+                C.Quit();
             };
-            KeyDown += (s, e) => { if (e.Key == Key.F5) C.Refresh(); };
+            KeyDown += (s, e) => { if (e.Key == Key.F5 && !HallowDialog.IsOpen) C.Refresh(); };
+        }
+        // v1.3.1: closing while dumps are copied or analysed - Hallow Doctor's own question; Close anyway quits like before
+        void AskClose()
+        {
+            if (HallowDialog.IsOpen) return;
+            if (C.Busy && !HallowDialog.Confirm(this, "Close while dumps are being copied or analysed?", "Analysis stops; what's done is kept.", "Close anyway", "Keep running", true)) return;
+            C.Quit();
         }
         public bool KnownPage(string p) { return Controller.Pages.Contains(p); }
         public void Bring() { if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Normal; Show(); Activate(); }

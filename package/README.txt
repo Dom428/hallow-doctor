@@ -1,4 +1,9 @@
-HALLOW DOCTOR 1.3 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.3.1 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.3.1
+- Hallow Doctor's own dialogs: questions like "Remove this mark?", "Copy the memory dump?" or "Close while dumps are being
+  analysed?" open inside Hallow Doctor's window in its own look, instead of a plain Windows box. The buttons say what they do
+  (Remove mark / Keep it), the risky one is red, Enter picks the safe choice and Esc steps back. Same questions, same answers.
 
 WHAT'S NEW IN 1.3
 - MORE FROM THE DEBUGGER: each dump also gets the blamed driver's version, build date and maker, and - when the usual analysis

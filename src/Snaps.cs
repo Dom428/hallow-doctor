@@ -43,6 +43,22 @@ namespace HallowDoctor
                     Shot(dir, "steps-new-" + tag, wide, 0, w => w.Go("steps"), false, c => { c.St.DumpFiles.Clear(); c.St.Dumps.Clear(); c.St.MemDump = Demo.MemDump(); c.St.F.Whea.AddRange(Demo.Whea()); c.St.Smart = Demo.Smart(); c.Recompute(true); });
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
+                // v1.3.1: Hallow Doctor's own dialog (no more Windows message boxes) over the page, normal and narrow, and on its own
+                foreach (var wide in new[] { 1200, 880 })
+                {
+                    double h = wide == 1200 ? 800 : 700; var tag = look + "-" + wide;
+                    Dialog(dir, "dialog-close-busy-" + tag, wide, h, w => HallowDialog.Confirm(w, "Close while dumps are being copied or analysed?", "Analysis stops; what's done is kept.", "Close anyway", "Keep running", true));
+                    Dialog(dir, "dialog-remove-mark-" + tag, wide, h, w => HallowDialog.Confirm(w, "Remove the mark \"Turned EXPO off\" (" + Fmt.Date(Demo.Today.AddDays(-9)) + ")?", "Only this note is removed - nothing on the PC changes.", "Remove mark", "Keep it", true));
+                    Dialog(dir, "dialog-memory-dump-" + tag, wide, h, w => HallowDialog.Confirm(w, "Copy Windows' memory dump to Hallow Doctor's folder?", Controller.MemoryDumpText(Demo.MemDump()), "Copy the dump", "Cancel", false));
+                    Dialog(dir, "dialog-busy-note-" + tag, wide, h, w => HallowDialog.Info(w, "Update when the dumps are done", "Dumps are being copied or analysed - update when that's done."));
+                }
+                {
+                    var pw = new Window(); Ui.Prepare(pw);
+                    var card = (System.Windows.Controls.Border)HallowDialog.Preview(pw, "Install Hallow Doctor v1.4 now?", "It downloads from Hallow's release page, checks the file, and reopens by itself.", false, "Install update", "Not now");
+                    card.Margin = new Thickness(0); card.BorderBrush = (System.Windows.Media.Brush)pw.FindResource("Line"); card.BorderThickness = new Thickness(1);
+                    pw.Background = System.Windows.Media.Brushes.Transparent; pw.Content = card;
+                    Snap.Save(pw, Path.Combine(dir, "dialog-window-" + look + ".png"), 440, 0); pw.Close();
+                }
             }
         }
         static void Shot(string dir, string name, double wide, double h, Action<MainWindow> setup, bool analysed) { Shot(dir, name, wide, h, setup, analysed, null); }
@@ -54,6 +70,18 @@ namespace HallowDoctor
             if (tweak != null) tweak(c);
             var w = new MainWindow(c); c.Win = w; setup(w);
             Snap.Save(w, Path.Combine(dir, name + ".png"), wide, h);
+            w.ClosingForQuit = true; w.Close();
+        }
+        // v1.3.1: a dialog as it shows over the Crashes page - it really waits; the snapshot is taken from inside, then it answers its safe choice
+        static void Dialog(string dir, string name, double wide, double h, Action<MainWindow> ask)
+        {
+            var src = new Sources { Events = new FakeEvents(), Health = Demo.Health(), Facts = Demo.Facts(), IsFake = true };
+            var c = new Controller(src, new DoctorSettings { ShowAppCrashes = true, Changes = Demo.Changes() }, true);
+            c.St = Demo.State(true); c.LastRead = Demo.Today; c.Recompute(false);
+            var w = new MainWindow(c); c.Win = w; w.Go("crashes");
+            var keep = HallowDialog.Offscreen; HallowDialog.Offscreen = true;
+            HallowDialog.Shown = d => { Snap.Save(w, Path.Combine(dir, name + ".png"), wide, h); d.Cancel(); };
+            try { ask(w); } finally { HallowDialog.Shown = null; HallowDialog.Offscreen = keep; }
             w.ClosingForQuit = true; w.Close();
         }
         // the notification on the page background, with a margin around it

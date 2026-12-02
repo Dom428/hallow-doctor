@@ -7,6 +7,15 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## New in 1.3.1: Hallow Doctor's own dialogs
+
+Every question and note that used to open a plain Windows message box - copy the memory dump, open Windows Memory Diagnostic,
+remove a mark, install an update (or "update when the dumps are done"), close while dumps are copied or analysed - now opens in
+Hallow Doctor's own dialog: a card on a dimmed layer inside the window, in its light or dark look (a small window of its own when
+it's asked from the family link with no Doctor window). The buttons say what they do (*Remove mark* / *Keep it*, *Close anyway* /
+*Keep running*, *Copy the dump* / *Cancel*), the destructive one is red, the safe choice is focused so Enter never does the risky
+thing, Esc steps back, and it stays put while the page redraws for progress. Same questions at the same moments, same answers.
+
 ## What's new in 1.3
 
 - **More from cdb**: after `!analyze -v`, a second, smaller read-only pass per dump: `lmvm <blamed module>` (its version, build
@@ -218,7 +227,7 @@ drivers, marks), streaks, before / after marks, 1.1 settings files and SID scrub
 `lmvm` / `!thread` / `.cxr` + `kn` output in `tests\fixtures\dump5.more.txt`, the bugcheck-stack check, unsafe module names refused),
 driver age (INF DriverVer, old drivers, anti-cheat information only), WHEA records built byte by byte in CPER layout (processor /
 memory / PCIe, fatal vs corrected, named-field fallback, broken records), SATA SMART through the helper (made-up drives from a
-file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMORY.DMP` in the test folder). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMORY.DMP` in the test folder), and since 1.3.1 Hallow Doctor's own dialog (no message box left in `src` or the exe; a mark removed only after *Remove mark*; Keep it / Esc / Enter change nothing; the page redrawing while it asks; closing while busy answered *Keep running*, and closing again while it asks). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

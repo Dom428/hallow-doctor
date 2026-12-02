@@ -1,6 +1,11 @@
 # Hallow Doctor - roadmap
 
-## 1.3 (this version)
+## 1.3.1 (this version)
+- Hallow Doctor's own dialog (`HallowDialog.cs`) in place of every Windows message box: a card on a dimmed layer inside the window
+  (moves with the page when it redraws), a small owned / centred window when there is no Doctor window; verb buttons, destructive
+  red, the safe choice focused, Esc / Enter, light and dark. Closing while busy now asks right after Closing (not inside it).
+
+## 1.3
 - **More from cdb**: `lmvm <blamed module>` (version, build date, company); `!thread` and `.cxr` / `.trap` + `kn` when `!analyze`
   used the bugcheck stack - in plain words on the dump's details and in the report; third-party code there counts as "on the stack".
 - **Driver age**: DriverStore package date / version (else the file's) for third-party drivers seen in crashes; older than 3 years
