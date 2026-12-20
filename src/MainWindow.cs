@@ -33,7 +33,7 @@ namespace HallowDoctor
                 e.Cancel = true;
                 if (HallowDialog.IsOpen) return;   // v1.3.1: closed while a question is open - the question answers its safe choice (it listens for this)
                 if (C.Busy) { Dispatcher.BeginInvoke(new Action(AskClose)); return; }   // v1.3.1: asked after Closing is over (the dialog waits in the window)
-                C.Quit();
+                Dispatcher.BeginInvoke(new Action(C.Quit));   // 1.4.1: after Closing is over - Quit closes this window itself, which WPF refuses while it is closing (the crash on quit)
             };
             KeyDown += (s, e) => { if (e.Key == Key.F5 && !HallowDialog.IsOpen) C.Refresh(); };
         }

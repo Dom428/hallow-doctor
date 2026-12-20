@@ -1,4 +1,7 @@
-HALLOW DOCTOR 1.4 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.4.1 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.4.1
+- Fixed: closing the window (the X) could make Hallow Doctor crash and leave a crash report instead of quitting.
 
 WHAT'S NEW IN 1.4 - WHAT WINDOWS NOTICED
 - A new EVENT LOG tab: the errors and warnings Windows logged in the last 24 hours, 7 or 30 days, grouped and in plain words -

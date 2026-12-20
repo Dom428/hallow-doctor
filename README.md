@@ -7,6 +7,10 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.4.1
+
+- **Fixed: a crash on quit.** Closing the window called Quit while WPF was still closing it, and Quit closed the window again ("Cannot ... Close ... while a Window is closing"). Quit now runs right after the close, and a test closes the window the way the X does.
+
 ## What's new in 1.4: what Windows noticed (the Event log tab)
 
 A new **Event log** tab, *"What Windows noticed"*: the errors and warnings Windows' event logs collected in the last **24 hours / 7

@@ -22,7 +22,7 @@ using System.Windows.Threading;
 
 namespace HallowDoctor.Tests
 {
-    public static class Run
+    public static partial class Run
     {
         static int pass, fail, skipped;
         static void Ok(bool c, string name) { if (c) { pass++; Console.WriteLine("ok   " + name); } else { fail++; Console.WriteLine("FAIL " + name); } }
@@ -65,6 +65,7 @@ namespace HallowDoctor.Tests
                 SataSmart();
                 MemoryDump();
                 Dialogs();
+                CloseQuits();   // tests\QuitTests.cs (1.4.1: closing the window no longer crashes)
                 WindowsNoticed();
                 LiveCdb();
             }

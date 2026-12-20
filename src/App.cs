@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.4";
+        public const string Version = "1.4.1";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -126,6 +126,7 @@ namespace HallowDoctor
         public string Message;
         readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
         DispatcherTimer statusSoon; string lastStatus; bool exiting; volatile bool stopAnalyse;
+        public Action ShutdownApp; public bool Exiting { get { return exiting; } }   // 1.4.1: tests (closing the window without ending the test run)
 
         public Controller(Sources src, DoctorSettings s, bool snap)
         {
@@ -560,7 +561,7 @@ namespace HallowDoctor
             try { Family.WriteStatus(StatusJson()); } catch { }
             Family.Stopping = true;
             if (Win != null) { Win.ClosingForQuit = true; Win.Close(); }
-            Application.Current.Shutdown();
+            if (ShutdownApp != null) ShutdownApp(); else Application.Current.Shutdown();
         }
 
         // ================================================================ updates
