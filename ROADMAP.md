@@ -56,6 +56,6 @@
 - Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).
 
 ## Later / ideas
-- Hallow Hub card: "4 blue screens this month - likely RAM or a driver" with Open Patterns.
+- ~~Hallow Hub card~~ - done (Hub has a Doctor card).
 - Read the BIOS vendor's latest version (needs a per-vendor lookup - opt-in, network).
 - A guided "Driver Verifier session" that only *explains* each step and reads the resulting dump - still never turning it on itself.
