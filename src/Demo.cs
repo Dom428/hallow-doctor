@@ -39,8 +39,57 @@ namespace HallowDoctor
                 FakeHealth.Row("DeviceId", "0", "FriendlyName", "Fabrikam SATA SSD 1TB", "MediaType", 4, "BusType", 11, "HealthStatus", 0, "OperationalStatus", "2", "Size", 1000204886016L),
                 FakeHealth.Row("DeviceId", "1", "FriendlyName", "Fabrikam NVMe SSD 1TB", "MediaType", 4, "BusType", 17, "HealthStatus", 0, "OperationalStatus", "2", "Size", 1000204886016L));
             h.Nvme["1"] = FakeHealth.NvmeLog(36, 100, 2, 6120, 287, 0);
-            h.Add("Win32_ReliabilityStabilityMetrics", FakeHealth.Row("SystemStabilityIndex", 2.31, "TimeGenerated", "20260323100000.000000+060"), FakeHealth.Row("SystemStabilityIndex", 2.27, "TimeGenerated", "20260323090000.000000+060"));
+            h.Add("Win32_ReliabilityStabilityMetrics", StabilityRows().ToArray());
+            h.Add("Win32_PnPSignedDriver", DriverRows().ToArray());   // 1.5: the report's driver-list appendix
             return h;
+        }
+
+        // 1.5: a made-up Reliability Monitor history, every 6 hours since 23 Dec 2025: a small dip for an app hang in January, then each
+        // crash in March pulls it down (a blue screen to 70 %, the hard shutdown to 85 %, an app crash -0.2) and it climbs back 0.08 a day.
+        // Ends with the two values the earlier versions showed (2.27 at 09:00, 2.31 at 10:00 on 23 Mar).
+        public static List<Dictionary<string, object>> StabilityRows()
+        {
+            var hits = new List<KeyValuePair<DateTime, double>> {
+                new KeyValuePair<DateTime, double>(new DateTime(2026, 1, 28, 18, 0, 0), -0.6),
+                new KeyValuePair<DateTime, double>(D(9, 21, 15), 0.7), new KeyValuePair<DateTime, double>(D(11, 12, 3), -0.2), new KeyValuePair<DateTime, double>(D(15, 22, 42), 0.7),
+                new KeyValuePair<DateTime, double>(D(16, 20, 1), -0.2), new KeyValuePair<DateTime, double>(D(18, 14, 7), 0.7), new KeyValuePair<DateTime, double>(D(18, 17, 20), 0.85),
+                new KeyValuePair<DateTime, double>(D(20, 21, 44), -0.2), new KeyValuePair<DateTime, double>(D(22, 2, 38), 0.7) };
+            var rows = new List<Dictionary<string, object>>(); double v = 9.4;
+            for (var t = new DateTime(2025, 12, 23, 0, 0, 0); t <= D(23, 6, 0); t = t.AddHours(6))
+            {
+                v = Math.Min(10, v + 0.02);
+                foreach (var x in hits.Where(x => x.Key > t.AddHours(-6) && x.Key <= t)) v = x.Value > 0 ? v * x.Value : Math.Max(1, v + x.Value);
+                rows.Add(FakeHealth.Row("SystemStabilityIndex", Math.Round(v, 2), "TimeGenerated", t.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".000000+060"));
+            }
+            rows.Add(FakeHealth.Row("SystemStabilityIndex", 2.27, "TimeGenerated", "20260323090000.000000+060"));
+            rows.Add(FakeHealth.Row("SystemStabilityIndex", 2.31, "TimeGenerated", "20260323100000.000000+060"));
+            return rows;
+        }
+
+        // 1.5: Windows' driver list on the made-up PC (Win32_PnPSignedDriver rows): the fictional third-party drivers, a few of Windows'
+        // own, a headset someone named, and a device with a serial-like name. Every name, id and number is invented.
+        public static List<Dictionary<string, object>> DriverRows()
+        {
+            Func<string, string, string, string, string, bool, string, Dictionary<string, object>> r = (name, cls, prov, ver, date, signed, id) =>
+                FakeHealth.Row("DeviceName", name, "DeviceClass", cls, "DriverProviderName", prov, "DriverVersion", ver, "DriverDate", date + "000000.******+***", "IsSigned", signed, "DeviceID", id);
+            return new List<Dictionary<string, object>> {
+                r("PacketShield VPN Adapter", "NET", "PacketShield Software", "4.12.0.3", "20250602", true, "ROOT\\NET\\0000"),
+                r("PacketShield Divert", "SYSTEM", "PacketShield Software", "2.2.0.0", "20190814", true, "ROOT\\LEGACY_PSDIVERT\\0000"),
+                r("TunnelLink Virtual Adapter", "NET", "TunnelLink", "0.14.1.0", "20211130", true, "ROOT\\NET\\0001"),
+                r("EchoWave Virtual Audio", "MEDIA", "EchoWave Audio", "3.1.0.88", "20240918", true, "ROOT\\EWVAD\\0000"),
+                r("EchoWave Virtual Audio Bus", "SYSTEM", "EchoWave Audio", "3.1.0.88", "20240918", true, "ROOT\\EWBUS\\0000"),
+                r("Keyline Gear HID", "HIDCLASS", "Keyline Gear", "1.0.5.2", "20180206", false, "USB\\VID_0000&PID_0001\\KLG0000000001"),
+                r("Keyline Gear HID", "HIDCLASS", "Keyline Gear", "1.0.5.2", "20180206", false, "USB\\VID_0000&PID_0002\\KLG0000000002"),
+                r("Fabrikam GeForce Graphics", "DISPLAY", "Fabrikam Graphics", "32.0.15.9174", "20260210", true, "PCI\\VEN_0000&DEV_0000\\0"),
+                r("Fabrikam High Definition Audio", "MEDIA", "Fabrikam Graphics", "1.4.2.6", "20250402", true, "HDAUDIO\\FUNC_01\\0"),
+                r("Contoso USB Controller 7B4A92C1E0F3", "USB", "Contoso", "10.2.1.4", "20250115", true, "PCI\\VEN_0001&DEV_0002\\1"),
+                r("Alex's Earbuds", "BLUETOOTH", "Contoso Audio", "2.0.1.0", "20250720", true, "BTHENUM\\{0000110B}_LOCALMFG&0002\\0"),
+                r("High Definition Audio Controller", "MEDIA", "Microsoft", "10.0.26100.1", "20060621", true, "PCI\\VEN_0002&DEV_0003\\2"),
+                r("Standard NVM Express Controller", "SCSIADAPTER", "Microsoft", "10.0.26100.1", "20060621", true, "PCI\\VEN_0003&DEV_0004\\3"),
+                r("Generic PnP Monitor", "MONITOR", "Microsoft", "10.0.26100.1", "20060621", true, "DISPLAY\\ABC0000\\4"),
+                r("Generic PnP Monitor", "MONITOR", "Microsoft", "10.0.26100.1", "20060621", true, "DISPLAY\\ABC0001\\5"),
+                r("Fabrikam NVMe SSD 1TB", "DISKDRIVE", "Microsoft", "10.0.26100.1", "20060621", true, "SCSI\\DISK&VEN_NVME\\6"),
+                r("Standard SATA AHCI Controller", "HDC", "(Standard IDE ATA/ATAPI controllers)", "10.0.26100.1", "20060621", true, "PCI\\VEN_0004&DEV_0005\\7") };
         }
 
         // every third-party driver "exists" except the emulator's, which was already removed

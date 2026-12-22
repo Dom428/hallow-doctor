@@ -57,6 +57,8 @@ namespace HallowDoctor
         public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: "before / after" marks on the timeline
         public int NoticedDays = 7;            // v1.4: the Event log tab's range (1 / 7 / 30 days; anything else = 7)
         public bool NoticedEverything;         // v1.4: the Event log tab shows everything (off = important only)
+        public bool ReportDriverList;          // 1.5: the report gets a driver-list appendix - off by default
+        public bool ReportAllDrivers;          // 1.5: ... with Windows' own drivers too (off = third-party only)
         [ScriptIgnore] public List<ChangeMark> Marks { get { if (Changes == null) Changes = new List<ChangeMark>(); Changes.RemoveAll(c => c == null || string.IsNullOrWhiteSpace(c.Text)); return Changes; } }
 
         public static bool Frozen;   // --snap: nothing is written

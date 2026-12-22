@@ -5,7 +5,8 @@
 #                        the pattern finder on the 4 made-up crash fixtures, health parsers, report scrubbing, the helper protocol
 #                        (copies only from a fake Minidump to its own folder, in a test mode that never asks for admin), pipe / status
 #                        (counts only), the Event log tab (1.4: grouping, explanations, noise, incremental reads - made-up events
-#                        through a fake source, never the real logs). Opt-in only: one read-only cdb run on a dump named by HALLOW_DOCTOR_LIVE_DUMP, local symbols only.
+#                        through a fake source, never the real logs), 1.5: the stability history + chart layout and the driver-list
+#                        appendix (made-up WMI rows, never the real WMI). Opt-in only: one read-only cdb run on a dump named by HALLOW_DOCTOR_LIVE_DUMP, local symbols only.
 param([switch]$Tests)
 $ErrorActionPreference = 'Stop'
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"

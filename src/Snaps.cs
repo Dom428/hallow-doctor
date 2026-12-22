@@ -1,7 +1,8 @@
 // Hallow Doctor - "--snap <folder>": every page drawn to PNGs in dark and light, at 1200 and 880 px wide, from the made-up PC in
 // Demo.cs (no event log, WMI, disk or dump of this PC is read; nothing is saved; no pipe; no cdb run). v1.2 adds the new-crash card
 // (before and after its dump is analysed) and the watcher's notification (360 px, and 300 px for narrow). v1.4 adds the Event log tab
-// (made-up events from Demo.Logs - no log of this PC is read).
+// (made-up events from Demo.Logs - no log of this PC is read). 1.5 adds the stability chart (also 30 days, and "no data") and the report
+// with the driver-list appendix (third-party / all - made-up driver rows from Demo.DriverRows).
 using System;
 using System.IO;
 using System.Linq;
@@ -50,6 +51,12 @@ namespace HallowDoctor
                     Shot(dir, "events-everything-" + tag, wide, 0, w => w.Go("events"), true, c => { c.S.NoticedEverything = true; c.S.NoticedDays = 30; c.LoadNoticedNow(); });
                     Shot(dir, "events-search-" + tag, wide, h, w => { w.EvSearch = "photoeditor"; w.Go("events"); }, true, c => c.LoadNoticedNow());
                     Shot(dir, "events-empty-" + tag, wide, h, w => w.Go("events"), true, c => { c.Src.Logs = new FakeLogSource(); c.LoadNoticedNow(); });
+                    // 1.5: Reliability Monitor history next to the timeline (and when Windows has no data), the report's driver-list appendix
+                    Shot(dir, "crashes-nostability-" + tag, wide, h, w => w.Go("crashes"), true, c => { c.St.H.StabilityHistory.Clear(); c.St.H.Stability = null; });
+                    Shot(dir, "crashes-30days-" + tag, wide, h, w => w.Go("crashes"), true, c => { c.S.DaysBack = 30; c.Recompute(false); });
+                    Shot(dir, "report-drivers-" + tag, wide, h, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.Recompute(false); c.ReadDrivers(); });
+                    Shot(dir, "report-drivers-full-" + tag, wide, 0, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.Recompute(false); c.ReadDrivers(); });
+                    Shot(dir, "report-alldrivers-full-" + tag, wide, 0, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.S.ReportAllDrivers = true; c.Recompute(false); c.ReadDrivers(); });
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
                 // v1.3.1: Hallow Doctor's own dialog (no more Windows message boxes) over the page, normal and narrow, and on its own

@@ -25,6 +25,7 @@ namespace HallowDoctor
         public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: before / after marks (from Settings)
         public MemDumpInfo MemDump;                                 // v1.3: C:\Windows\MEMORY.DMP, if Windows kept one
         public SmartResult Smart;                                   // v1.3: the last SATA SMART read (admin, on click)
+        public bool IncludeDrivers, AllDrivers; public DriverListResult Drivers;   // 1.5: the report's driver-list appendix (Settings) and the list (null = not read)
         public int MissingMore { get { return Dumps.Count(d => d.Ok && !d.MoreRead && CdbMore.Commands(d) != null); } }   // v1.3: analysed before 1.3
         public bool HasMinidumps { get { return DumpFiles.Any(n => !MemDumpInfo.IsMemoryCopy(n)); } }
         public int Unanalysed { get { return DumpFiles.Count(n => !Dumps.Any(d => string.Equals(d.DumpFile, n, StringComparison.OrdinalIgnoreCase))); } }

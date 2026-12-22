@@ -6,7 +6,7 @@
 //   HallowDoctor.exe --helper <plan> <sha>    the elevated dump-copy helper (started by the app itself, with Windows' admin prompt)
 //   HallowDoctor.exe --watch                  the background crash watcher (v1.2; only while "Watch for new crashes" is on - no window)
 //   HallowDoctor.exe new                      the window, on the crash the watcher noticed
-//   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC (v1.4: the Event log tab too)
+//   HallowDoctor.exe --snap <folder>          PNGs of every page, dark and light, from a made-up PC (v1.4: the Event log tab too; 1.5: the stability chart, the driver list)
 //   HallowDoctor.exe --probe                  read-only counts from this PC's event log and WMI (developer check; changes nothing)
 using System;
 using System.Collections.Generic;
@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.4.1.0")]
-[assembly: AssemblyFileVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.4.1";
+        public const string Version = "1.5";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -171,13 +171,14 @@ namespace HallowDoctor
                 var dumps = LoadDumps();
                 var mem = Src.IsFake && !Paths.TestMode ? null : MemDumpInfo.Probe(Paths.MemoryDump, dumps.Item1);   // v1.3: size and date only (no admin needed)
                 var smart = SmartParse.Load();
+                DriverListResult drv = null; if (S.ReportDriverList) { try { drv = DriverList.Read(Src.Health, SnapMode ? Fmt.Now : DateTime.Now); } catch { } }   // 1.5: only when the appendix is on
                 PatternResult p = null; try { p = PatternFinder.Find(dumps.Item2, f ?? new Findings(), Src.Facts); } catch (Exception e) { err = "Pattern finder: " + Crash.NoPaths(e.Message); }
                 var cdb = Cdb.Find(S.CdbPath);
                 ui.BeginInvoke(new Action(() =>
                 {
                     Loading = false; LastRead = DateTime.Now;
                     if (f != null) St.F = f; if (h != null) St.H = h;
-                    St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb; St.MemDump = mem; if (smart != null) St.Smart = smart;
+                    St.DumpFiles = dumps.Item1; St.Dumps = dumps.Item2; if (p != null) St.P = p; St.CdbPath = cdb; St.MemDump = mem; if (smart != null) St.Smart = smart; if (drv != null) St.Drivers = drv;
                     if (err != null) Message = err; else if (f != null && f.Error != null) Message = f.Error;
                     if (!SnapMode) Fresh = WatchState.Load().Pending;
                     Recompute(false);
@@ -214,6 +215,7 @@ namespace HallowDoctor
         public void Recompute(bool patterns)
         {
             St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack; St.Changes = S.Marks.ToList();
+            St.IncludeDrivers = S.ReportDriverList; St.AllDrivers = S.ReportAllDrivers;
             St.UninstallInstalled = !SnapMode && File.Exists(Paths.UninstallExe) || SnapMode;
             if (patterns) St.P = PatternFinder.Find(St.Dumps, St.F, Src.Facts);
             Steps = NextSteps.Build(St);
@@ -362,6 +364,24 @@ namespace HallowDoctor
         }
         public void OpenFolder(string dir) { if (SnapMode || Paths.TestMode) return; try { Directory.CreateDirectory(dir); Process.Start("explorer.exe", "\"" + dir + "\""); } catch { } }
         public string ReportText() { return Report.Build(St, Steps, SnapMode ? "Windows 11 25H2 (build 26200)" : Crash.WindowsVersion(), SnapMode ? new ScrubContext { UserName = "you", MachineName = "PC" } : ScrubContext.Current(), Src.Facts); }
+        // 1.5: the report's driver-list appendix. Turning it on reads Windows' driver list (WMI, read only) off the window's thread, once
+        public bool ReadingDrivers;
+        public void SetDriverList(bool include, bool all)
+        {
+            S.ReportDriverList = include; S.ReportAllDrivers = all; S.Save(); Recompute(false);
+            if (include && St.Drivers == null) ReadDrivers(); else Fire();
+        }
+        public void ReadDrivers()
+        {
+            if (ReadingDrivers) return;
+            if (SnapMode) { try { St.Drivers = DriverList.Read(Src.Health, Fmt.Now); } catch { } Fire(); return; }
+            ReadingDrivers = true; Fire();
+            new Thread(() =>
+            {
+                DriverListResult r; try { r = DriverList.Read(Src.Health, DateTime.Now); } catch { r = new DriverListResult { Read = false, At = DateTime.Now }; }
+                ui.BeginInvoke(new Action(() => { ReadingDrivers = false; St.Drivers = r; Fire(); }));
+            }) { IsBackground = true, Name = "drivers" }.Start();
+        }
 
         // ================================================================ v1.2: watch mode, the new crash, before / after marks
         public NewCrash Fresh;                 // the crash the watcher noticed and you haven't looked at yet

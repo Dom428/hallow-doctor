@@ -1,4 +1,13 @@
-HALLOW DOCTOR 1.4.1 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.5 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.5 - STABILITY HISTORY AND A DRIVER LIST
+- STABILITY HISTORY: the Crashes page shows Windows' own stability index (Reliability Monitor, 1-10) as a small chart right above
+  the timeline, with every blue screen and hard shutdown marked on the same days - "Now 2.3 / 10, lowest 2.2 on 22 Mar. It dropped
+  after each of the 5 crashes." If Windows has no stability data on this PC, it says so plainly.
+- DRIVER LIST FOR FORUMS: "Include a driver list" on the Report page (off by default) adds an appendix with the third-party drivers
+  (or all drivers, with a second switch): name, maker, version, date and whether it's signed. No device ids or serial numbers;
+  device names people choose (a Bluetooth headset, a phone) become a plain kind, and your user name and the PC's name are removed.
+- Both only read from Windows - no admin prompt, nothing changed.
 
 WHAT'S NEW IN 1.4.1
 - Fixed: closing the window (the X) could make Hallow Doctor crash and leave a crash report instead of quitting.

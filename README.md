@@ -7,6 +7,23 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.5: stability history and a driver list for forums
+
+- **Reliability Monitor history**: a small chart on the Crashes page, right above the timeline - Windows' own stability index
+  (1-10, `Win32_ReliabilityStabilityMetrics`: `SystemStabilityIndex` + `TimeGenerated`) for the same period as the timeline (30 / 90 /
+  180 / 365 days), one point per day (the day's lowest value), with every blue screen (red) and hard shutdown (amber) marked on the
+  same time axis - two crashes too close to tell apart share one dot (red with an amber ring when it's both). Under it, in words:
+  *"Now 2.3 / 10, lowest 2.2 on 22 Mar 2026. It dropped after each of the 5 crashes."* Read only, no admin. When Windows' Reliability
+  Analysis task has no data, it says so plainly instead of drawing an empty chart (the Health page too); days without data break the
+  line. The report's Health section gets the same sentence.
+- **Report: an optional driver list** (*Include a driver list* on the Report page, off by default) - an appendix at the end for forums
+  that ask for one: **third-party drivers only** by default, *All drivers, Windows' own too* as a second switch. Each line: name,
+  provider, version, date, signed yes / no; the same driver on several devices is one line with a count. Read only from
+  `Win32_PnPSignedDriver` (no admin), off the window's thread, only while the switch is on. **No personal data**: never a device id,
+  hardware id, serial number or INF; names people choose (a Bluetooth headset, a phone, a printer queue, anything with *"'s"*) become a
+  plain kind (*"Bluetooth device"*), MAC addresses and serial-like strings are taken out, and the report's usual scrubbing removes your
+  user name and the PC's name. New settings (off, older settings files load fine): `ReportDriverList`, `ReportAllDrivers`.
+
 ## What's new in 1.4.1
 
 - **Fixed: a crash on quit.** Closing the window called Quit while WPF was still closing it, and Quit closed the window again ("Cannot ... Close ... while a Window is closing"). Quit now runs right after the close, and a test closes the window the way the X does.
@@ -126,7 +143,8 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
   so). The events of one restart become one incident. Each code is explained from a built-in table (0x0A, 0x19, 0x1A, 0x1E, 0x24,
   0x3B, 0x4E, 0x50, 0x7A, 0x7B, 0x7E, 0x7F, 0x8E, 0x9F, 0xA0, 0xBE, 0xC2, 0xC4, 0xC5, 0xD1, 0xE2, 0xED, 0xEF, 0xF4, 0xFC, 0x101,
   0x109, 0x116, 0x117, 0x119, 0x124, 0x133, 0x139, 0x13A, 0x154; `0x1000007E`-style codes are normalised). App crashes
-  (Application 1000) are optional.
+  (Application 1000) are optional. Since 1.5 a small chart of Windows' stability index sits above the timeline, the crashes marked
+  on the same days.
 - **Dumps** - *Copy crash dumps* copies `C:\Windows\Minidump\*.dmp` to `%LOCALAPPDATA%\HallowDoctor\dumps` through the elevated
   helper (one UAC prompt, only when you click). If `cdb.exe` (Windows SDK Debugging Tools) is installed, each dump is analysed:
   `cdb -z <dump> -y <symbols> -c "!analyze -v; .echo HALLOW_LM_BEGIN; lm n; .echo HALLOW_LM_END; q"` - read only, below-normal
@@ -169,7 +187,8 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
   **Driver Verifier as text only** (with this PC's installed suspects filled in, anti-cheat left out, and `verifier /reset`), and
   "change one thing at a time".
 - **Report** - Markdown / plain text to save or copy: summary, timeline, each dump's analysis, verdicts and driver tables, health,
-  the checklist. User folders, the user name, the PC's name, UNC paths, account SIDs and e-mail addresses are scrubbed.
+  the checklist; since 1.5 the stability history in words and, if you switch it on, a driver-list appendix (third-party only, or all).
+  User folders, the user name, the PC's name, UNC paths, account SIDs and e-mail addresses are scrubbed.
 
 ## What needs admin, and why
 
@@ -179,6 +198,7 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
 | Copying `C:\Windows\Minidump\*.dmp` | **yes - one UAC prompt, only when you click** | the folder is readable by administrators only |
 | Running cdb on the copies | no | they're in your own folder |
 | BIOS, RAM, disk health, NVMe health log, stability index | no | WMI / a query-only disk handle |
+| Stability history (1.5), the report's driver list (1.5, `Win32_PnPSignedDriver`) | no | WMI, read only; the driver list only while its switch is on |
 | SATA SMART (reallocated / pending / uncorrectable sectors, 1.3) | **yes - one UAC prompt, only when you click** *Read SATA SMART* | `MSStorageDriver_FailurePredictData` is readable by administrators only; the helper's second task |
 | Copying `C:\Windows\MEMORY.DMP` (1.3) | **yes - one UAC prompt, only when you click and confirm** | admin-only like the minidumps; offered only when there are no small dumps; the helper's third task |
 | `MSFT_StorageReliabilityCounter` (SATA temperature / wear) | yes | Windows only lets administrators read it; Hallow Doctor shows "needs admin" instead of asking (run it as administrator to see them) |
@@ -240,6 +260,11 @@ Hallow Uninstall* looks for `%LOCALAPPDATA%\Programs\Hallow Uninstall\HallowUnin
 - **cdb** must be installed by you (Windows SDK > Debugging Tools for Windows). The Store's WinDbg app has no usable `cdb.exe` path.
   With symbol download on, cdb contacts Microsoft's symbol server the first time.
 - **Event log retention**: if Windows was reinstalled or the System log was cleared / wrapped, older crashes are gone.
+- **Stability history** (1.5) is only what Windows' Reliability Analysis task kept, as far back as it kept it (sometimes nothing); the chart
+  shows the lowest value of each day, so a crash's dip shows on the day after when it came late at night. The index is Windows' own
+  weighting of failures, not a measurement of the hardware.
+- **The driver list** (1.5) calls a driver third-party when its provider isn't Microsoft; a maker's driver shipped through Windows
+  Update still counts as third-party. Personal device names are recognised by kind and wording - check the list before you post it.
 - **The Event log tab's words** are general explanations of what that source / id usually means, not a diagnosis of this PC; a
   busy log is capped at its newest 6,000 events. Device unplugs are only seen for devices whose driver logs to DriverFrameworks
   (many USB devices, not all), and only when that log is on.
@@ -271,7 +296,7 @@ file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMO
 EventRecord-like entries through a fake source - the real logs are never read in tests: grouping per service / app / disk and by
 similar text, counts and first / last times, the same event in two logs counted once, notes left out, the explanation table and its
 noise, the filters and search, incremental reads / a longer range / a cleared log / the per-log cap, the scrubbed export, reading off
-the window's thread, status.json with counts only, older settings files). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+the window's thread, status.json with counts only, older settings files), and since 1.5 the stability history (made-up rows: parsing, one point per day, the words, "no data", the chart layout - points, marks on the same axis, shared marks, gaps, dates - the view drawn off screen, the Crashes page) and the driver list (made-up `Win32_PnPSignedDriver` rows: third-party vs Windows' own, grouping, personal names / MACs / serial-like strings taken out, no ids in the appendix, scrubbing, the switches and settings). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

@@ -170,6 +170,7 @@ namespace HallowDoctor
                 foreach (var d in h.Disks) sb.AppendLine("- Disk " + Esc(d.Model) + " (" + d.Bus + (d.Media != null ? " " + d.Media : "") + ", " + Fmt.Size(d.Size) + "): " + HealthParse.DiskWords(d) + (d.CountersNeedAdmin && d.Source == "Windows storage health" ? " (wear / temperature need admin to read)" : ""));
                 if (s.Smart != null) foreach (var d in s.Smart.Disks) sb.AppendLine("- SATA SMART " + Esc(d.Model) + ": " + SmartParse.Words(d) + (d.Warning ? " - NEEDS ATTENTION" : ""));   // v1.3
                 if (h.Stability.HasValue) sb.AppendLine("- Reliability Monitor stability index: " + h.Stability.Value.ToString("0.0", CultureInfo.InvariantCulture) + " / 10 (" + Fmt.Date(h.StabilityTime) + ")");
+                if (h.StabilityRead || h.Stability.HasValue) sb.AppendLine("- Stability index over the last " + s.DaysBack + " days: " + StabilityHistory.Words(h.StabilityRead, h.StabilityHistory, StabilityHistory.Marks(f.Incidents), Fmt.Now.AddDays(-s.DaysBack), Fmt.Now));   // 1.5
             }
             if (f.Whea.Count > 0)   // v1.3: decoded WHEA records
             {
@@ -185,6 +186,7 @@ namespace HallowDoctor
             sb.AppendLine();
             foreach (var st in steps) sb.AppendLine("- [" + (st.Done ? "x" : " ") + "] " + st.Title + " - " + st.Body);
             sb.AppendLine();
+            if (s.IncludeDrivers) sb.Append(DriverList.Appendix(s.Drivers, s.AllDrivers));   // 1.5: the optional driver list, for forums that ask
             sb.AppendLine("---");
             sb.AppendLine("Hallow Doctor is not WinDbg: it reads what Windows and cdb report and looks for patterns. Confidence words are honest guesses, not proof. User folders, the user name and the PC's name were removed from this report.");
             return Scrub(sb.ToString(), ctx);

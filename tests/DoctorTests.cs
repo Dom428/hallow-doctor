@@ -67,6 +67,8 @@ namespace HallowDoctor.Tests
                 Dialogs();
                 CloseQuits();   // tests\QuitTests.cs (1.4.1: closing the window no longer crashes)
                 WindowsNoticed();
+                ReliabilityHistory();   // tests\ReliabilityTests.cs (1.5)
+                DriverListAppendix();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }

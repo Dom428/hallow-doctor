@@ -1,6 +1,14 @@
 # Hallow Doctor - roadmap
 
-## 1.4 (this version)
+## 1.5 (this version)
+- ~~**Reliability Monitor history**~~ - done: the stability index over the timeline's period as a small chart above the crash
+  timeline (one point per day, the day's lowest), blue screens / hard shutdowns marked on the same time axis, in words under it and in
+  the report; "no data" said plainly when Windows' Reliability Analysis task has none. Read only (WMI), no admin.
+- ~~Report: an optional "include driver list" appendix~~ - done: off by default; third-party drivers only, or all with a second
+  switch; name, provider, version, date, signed yes / no; read only from `Win32_PnPSignedDriver`; no ids, serials, personal device
+  names, user name or PC name.
+
+## 1.4
 - **Event log tab - "What Windows noticed"**: errors and warnings from System, Application and the Kernel-PnP / DriverFrameworks /
   Windows Update logs for 24 hours / 7 / 30 days, grouped (same source + id + service / app / disk, or similar text) with counts and
   first / last times; a built-in offline table of 151 source / id pairs in plain words with "what you can do", links to Crashes /
@@ -50,9 +58,7 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.5 - next
-- **Reliability Monitor history**: the stability index over time as a small chart next to the crash timeline.
-- Report: an optional "include driver list" appendix for forums that ask for it.
+## 1.6 - next
 - Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).
 
 ## Later / ideas

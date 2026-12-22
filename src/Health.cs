@@ -4,7 +4,7 @@
 //   Disks: MSFT_PhysicalDisk health (anyone can read), MSFT_StorageReliabilityCounter (Windows only lets administrators read it),
 //          and for NVMe drives the drive's own health log (temperature, wear, spare, media errors) through IOCTL_STORAGE_QUERY_PROPERTY,
 //          which works without admin
-//   Reliability Monitor's stability index (Win32_ReliabilityStabilityMetrics, 1-10)
+//   Reliability Monitor's stability index (Win32_ReliabilityStabilityMetrics, 1-10) - since 1.5 its whole history (Reliability.cs)
 // Every parser takes plain dictionaries / bytes, so the tests feed them made-up values.
 using System;
 using System.Collections.Generic;
@@ -36,6 +36,7 @@ namespace HallowDoctor
     {
         public BiosInfo Bios; public RamInfo Ram; public List<DiskInfo> Disks = new List<DiskInfo>();
         public double? Stability; public DateTime? StabilityTime; public bool IsAdmin; public List<string> Problems = new List<string>();
+        public bool StabilityRead; public List<StabilityPoint> StabilityHistory = new List<StabilityPoint>();   // 1.5: every value Windows kept, oldest first
         public bool BiosOld { get { return Bios != null && Bios.Date.HasValue && Bios.Date < Fmt.Now.AddMonths(-12); } }
         public int Warnings { get { return Disks.Count(d => d.Warning) + (BiosOld ? 1 : 0); } }
     }
@@ -180,7 +181,9 @@ namespace HallowDoctor
 
         public static void Stability(List<Dictionary<string, object>> rows, HealthReport h)
         {
+            h.StabilityRead = rows != null;   // 1.5: null = the query failed; no rows = the Reliability Analysis task has no data
             if (rows == null || rows.Count == 0) return;
+            h.StabilityHistory = StabilityHistory.Parse(rows.Select(r => new KeyValuePair<DateTime?, string>(CimDate(S(r, "TimeGenerated")), S(r, "SystemStabilityIndex"))));
             var best = rows.Select(r => new { T = CimDate(S(r, "TimeGenerated")), V = S(r, "SystemStabilityIndex") }).Where(x => x.T.HasValue && x.V != null).OrderByDescending(x => x.T).FirstOrDefault();
             double v; if (best != null && double.TryParse(best.V, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) { h.Stability = Math.Round(v, 1); h.StabilityTime = best.T; }
         }

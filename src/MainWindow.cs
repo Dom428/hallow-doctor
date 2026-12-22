@@ -228,6 +228,7 @@ namespace HallowDoctor
                 Tile(f.HardShutdowns.ToString(), "Hard shutdowns", "no dump: power loss or hard freeze", "power-off", Pal.B("#FFB060")),
                 Tile(free.HasValue ? Streak.DaysText(free.Value) : C.S.DaysBack + "+ days", "Crash-free", last.HasValue ? "last crash " + Fmt.When(last) + " · longest gap " + Streak.DaysText(Streak.Longest(f, now)) : "nothing in the log", "clock", Ui.Res("Muted"))));
             if (C.Loading && f.Incidents.Count == 0) { sp.Children.Add(Wrap("Reading the event log...", "Muted")); return Scroller(sp); }
+            if (C.St.H != null) sp.Children.Add(StabilityCard());   // 1.5: Reliability Monitor's history, crashes marked on the same days
             var marks = C.S.Marks.OrderBy(m => m.When).ToList();
             if (f.Incidents.Count == 0)
             {
@@ -297,6 +298,36 @@ namespace HallowDoctor
             return g;
         }
         DumpAnalysis MatchDump(Incident i) { return CrashCompare.MatchDump(i, C.St.Dumps); }
+
+        // ---- 1.5: Reliability Monitor history - the stability index over the period, blue screens / hard shutdowns on the same axis
+        UIElement StabilityCard()
+        {
+            var h = C.St.H; var f = C.St.F; var now = C.SnapMode ? Fmt.Now : DateTime.Now; var from = now.AddDays(-C.S.DaysBack);
+            var marks = StabilityHistory.Marks(f.Incidents);
+            var sp = new StackPanel();
+            var head = new DockPanel { LastChildFill = true };
+            var legend = new WrapPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 0, 0, 6) }; DockPanel.SetDock(legend, Dock.Right);
+            Action<Brush, string, bool> key = (b, text, dot) =>
+            {
+                var k = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
+                if (dot) k.Children.Add(new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = b, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+                else k.Children.Add(new Border { Width = 12, Height = 2, Background = b, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+                k.Children.Add(Muted(text)); legend.Children.Add(k);
+            };
+            var label = Ui.Label("STABILITY INDEX - LAST " + C.S.DaysBack + " DAYS"); head.Children.Add(legend); head.Children.Add(label);
+            sp.Children.Add(head);
+            var inRange = h.StabilityHistory.Where(p => p.Time >= from && p.Time <= now).ToList();
+            if (inRange.Count > 0)
+            {
+                key(Accent.Brush, "stability (1-10)", false);
+                if (marks.Any(m => m.BlueScreen && m.Time >= from)) key(Pal.B("#E05A64"), "blue screen", true);
+                if (marks.Any(m => !m.BlueScreen && m.Time >= from)) key(Pal.B("#E0A030"), "hard shutdown", true);
+                sp.Children.Add(new StabilityChartView(StabilityHistory.Daily(h.StabilityHistory, from, now), marks, from, now));
+            }
+            var w = WrapMuted(StabilityHistory.Words(h.StabilityRead, h.StabilityHistory, marks, from, now)); w.Margin = new Thickness(0, inRange.Count > 0 ? 8 : 0, 0, 0); sp.Children.Add(w);
+            if (inRange.Count > 0) sp.Children.Add(Ui.Small("Windows' own Reliability Monitor index, the lowest value of each day. Each crash pulls it down; it climbs back slowly over crash-free days."));
+            return Ui.Card(sp);
+        }
 
         // ---- v1.2: the new crash (from the watcher), change marks
         UIElement FreshCard()
@@ -739,9 +770,9 @@ namespace HallowDoctor
             {
                 var num = new TextBlock { Text = h.Stability.Value.ToString("0.0", CultureInfo.InvariantCulture) + " / 10", FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text") };
                 rel.Children.Add(num);
-                rel.Children.Add(WrapMuted("Windows' own stability index (" + Fmt.When(h.StabilityTime) + "). Each crash pulls it down; it climbs back over crash-free days."));
+                rel.Children.Add(WrapMuted("Windows' own stability index (" + Fmt.When(h.StabilityTime) + "). Each crash pulls it down; it climbs back over crash-free days. Its history is on the Crashes page, next to the timeline."));
             }
-            else rel.Children.Add(WrapMuted("Not available (Windows only keeps it when its reliability data collection is on)."));
+            else rel.Children.Add(WrapMuted(StabilityHistory.Words(h.StabilityRead, h.StabilityHistory, null, DateTime.MinValue, DateTime.MaxValue)));   // 1.5: says plainly when Windows has no data
             if (wheaWide) { sp.Children.Add(Ui.Card(whea)); sp.Children.Add(Ui.Card(rel)); }   // v1.3: the decoded details get the full width
             else
             {
@@ -994,6 +1025,20 @@ namespace HallowDoctor
             var copy = Ui.Ghost("Copy to clipboard", "Paste it where you ask for help", () => { try { Clipboard.SetText(text); C.Say("Report copied to the clipboard."); } catch { } });
             var h = Header("Report", "Plain text (Markdown) to save or paste when you ask for help. User folders, your user name and the PC's name are removed.", copy, save);
             DockPanel.SetDock(h, Dock.Top); dp.Children.Add(h);
+            // 1.5: the optional driver-list appendix (off by default) - third-party only unless "all drivers" is on too
+            var opt = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var inc = Ui.Switch("Include a driver list (an appendix at the end, for forums that ask for one)", C.S.ReportDriverList, v => C.SetDriverList(v, C.S.ReportAllDrivers));
+            opt.Children.Add(inc);
+            if (C.S.ReportDriverList)
+            {
+                var all = Ui.Switch("All drivers, Windows' own too (off = third-party drivers only)", C.S.ReportAllDrivers, v => C.SetDriverList(true, v)); all.Margin = new Thickness(26, 0, 0, 4);
+                opt.Children.Add(all);
+                var n = C.St.Drivers; var note = C.ReadingDrivers || n == null ? "Reading Windows' driver list..." : !n.Read ? "Windows' driver list couldn't be read." :
+                    Fmt.Count(n.ThirdParty.Count, "third-party driver") + " of " + n.All.Count + " (" + Fmt.When(n.At) + ").";
+                var sm = Ui.Small(note + " Name, maker, version, date and signed yes / no only - no device ids or serial numbers; device names people choose (a Bluetooth headset, a phone) become a plain kind.");
+                sm.Margin = new Thickness(26, 0, 0, 0); opt.Children.Add(sm);
+            }
+            DockPanel.SetDock(opt, Dock.Top); dp.Children.Add(opt);
             var box = new TextBox { Style = Ui.St("Code"), Text = text, TextWrapping = TextWrapping.Wrap, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AcceptsReturn = true };
             dp.Children.Add(box);
             scroll = null;
@@ -1065,7 +1110,8 @@ namespace HallowDoctor
             "Crashes and unexpected shutdowns: Windows' event log (System, and Application when app crashes are on), read only. The background watcher reads the same log.",
             "Event log tab: Windows' event logs (System, Application and the device, driver and Windows Update logs), read only, explained from Hallow Doctor's own offline table.",
             "Dump analysis: Microsoft's Debugging Tools for Windows (cdb.exe), if you installed it. Symbols: Microsoft's public symbol server (msdl.microsoft.com), only when symbol download is on.",
-            "Health: Windows Management Instrumentation (BIOS, RAM, disks, Reliability Monitor), Windows Memory Diagnostic and Windows' hardware error (WHEA) events.",
+            "Health: Windows Management Instrumentation (BIOS, RAM, disks, Reliability Monitor and its history), Windows Memory Diagnostic and Windows' hardware error (WHEA) events.",
+            "The report's driver list (only when you switch it on): Windows' list of installed device drivers (Windows Management Instrumentation), read only.",
             "Copying dumps (or the memory dump) and reading SATA SMART: one Windows admin prompt for Hallow Doctor's own helper, only when you click.",
             "Updates: GitHub releases, checked with SHA-256 before installing.",
             "Icons: Font Awesome Free (CC BY 4.0, licence in FontAwesome-LICENSE.txt)." };
