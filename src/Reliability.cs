@@ -31,6 +31,7 @@ namespace HallowDoctor
         public List<List<ChartXY>> Segments = new List<List<ChartXY>>();   // the line, broken where Windows recorded nothing for days
         public List<ChartMarkPos> Marks = new List<ChartMarkPos>();
         public List<ChartTick> XTicks = new List<ChartTick>(), YTicks = new List<ChartTick>();
+        public List<ChartMarkPos> Changes = new List<ChartMarkPos>();   // 1.6: the changes you logged (Count = how many share one mark)
         public int Points { get { return Segments.Sum(s => s.Count); } }
     }
 
@@ -100,7 +101,8 @@ namespace HallowDoctor
     public static class StabilityChart
     {
         public const double LeftPad = 24, RightPad = 6, TopPad = 8, BottomPad = 18;
-        public static ChartLayout Layout(List<StabilityPoint> daily, List<ChartMark> marks, DateTime from, DateTime to, double width, double height)
+        public static ChartLayout Layout(List<StabilityPoint> daily, List<ChartMark> marks, DateTime from, DateTime to, double width, double height) { return Layout(daily, marks, null, from, to, width, height); }
+        public static ChartLayout Layout(List<StabilityPoint> daily, List<ChartMark> marks, List<DateTime> changes, DateTime from, DateTime to, double width, double height)
         {
             var L = new ChartLayout { Width = width, Height = height, Left = LeftPad, Top = TopPad, Right = Math.Max(LeftPad + 1, width - RightPad), Bottom = Math.Max(TopPad + 1, height - BottomPad) };
             if (to <= from) to = from.AddDays(1);
@@ -122,6 +124,12 @@ namespace HallowDoctor
                 if (near != null) { near.Count++; near.BlueScreen |= m.BlueScreen; near.Shutdown |= !m.BlueScreen; continue; }
                 L.Marks.Add(new ChartMarkPos { X = x, BlueScreen = m.BlueScreen, Shutdown = !m.BlueScreen });
             }
+            // 1.6: the changes you logged, on the same axis; closer than 9 px (their diamonds would overlap) = one mark
+            foreach (var t in (changes ?? new List<DateTime>()).Where(c => c >= from && c <= to).OrderBy(c => c))
+            {
+                var x = X(t); var near = L.Changes.LastOrDefault(k => Math.Abs(k.X - x) < 9);
+                if (near != null) near.Count++; else L.Changes.Add(new ChartMarkPos { X = x });
+            }
             // dates along the bottom: about one per 110 px, on whole days, the first and last inside the plot
             int n = Math.Max(2, Math.Min(8, (int)((L.Right - L.Left) / 110) + 1));
             for (int i = 0; i < n; i++)
@@ -139,10 +147,13 @@ namespace HallowDoctor
     public class StabilityChartView : FrameworkElement
     {
         readonly List<StabilityPoint> daily; readonly List<ChartMark> marks; readonly DateTime from, to;
-        readonly Brush line, grid, text, red, amber, fill;
+        readonly List<DateTime> changes;
+        readonly Brush line, grid, text, red, amber, fill, ink, back;
         public ChartLayout Last;   // the layout drawn most recently (tests / snaps)
-        public StabilityChartView(List<StabilityPoint> daily, List<ChartMark> marks, DateTime from, DateTime to)
+        public StabilityChartView(List<StabilityPoint> daily, List<ChartMark> marks, DateTime from, DateTime to) : this(daily, marks, null, from, to) { }
+        public StabilityChartView(List<StabilityPoint> daily, List<ChartMark> marks, List<DateTime> changes, DateTime from, DateTime to)
         {
+            this.changes = changes; ink = Ui.Res("Text"); back = Ui.Res("Panel");
             this.daily = daily; this.marks = marks; this.from = from; this.to = to;
             Height = 120; HorizontalAlignment = HorizontalAlignment.Stretch; SnapsToDevicePixels = true;
             line = Accent.Brush; grid = Ui.Res("Line"); text = Ui.Res("Muted"); red = Pal.B("#E05A64"); amber = Pal.B("#E0A030");
@@ -152,7 +163,7 @@ namespace HallowDoctor
         protected override void OnRender(DrawingContext dc)
         {
             var w = ActualWidth; var h = ActualHeight; if (w < 40 || h < 40) return;
-            var L = StabilityChart.Layout(daily, marks, from, to, w, h); Last = L;
+            var L = StabilityChart.Layout(daily, marks, changes, from, to, w, h); Last = L;
             double dip = 1; try { dip = VisualTreeHelper.GetDpi(this).PixelsPerDip; } catch { }
             var gp = new Pen(grid, 1); gp.Freeze();
             foreach (var t in L.YTicks)
@@ -195,6 +206,17 @@ namespace HallowDoctor
                 }
                 path.Freeze(); dc.DrawGeometry(null, lp, path);
             }
+            // 1.6: your changes: a solid thin line and a diamond at the bottom, on top of the line so they stay readable
+            foreach (var m in L.Changes)
+            {
+                var p = new Pen(ink, 1.2); p.Freeze(); dc.DrawLine(p, new Point(m.X, L.Top + 12), new Point(m.X, L.Bottom));
+                dc.DrawGeometry(ink, new Pen(back, 1.5), Diamond(m.X, L.Bottom - 5, m.Count > 1 ? 6 : 5));
+            }
+        }
+        public static Geometry Diamond(double x, double y, double r)
+        {
+            var d = new StreamGeometry(); using (var g = d.Open()) { g.BeginFigure(new Point(x, y - r), true, true); g.LineTo(new Point(x + r, y), true, false); g.LineTo(new Point(x, y + r), true, false); g.LineTo(new Point(x - r, y), true, false); }
+            d.Freeze(); return d;
         }
         FormattedText Txt(string s, double dip) { return new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10.5, text, dip); }
     }

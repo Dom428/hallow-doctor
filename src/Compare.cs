@@ -11,15 +11,29 @@ using System.Linq;
 
 namespace HallowDoctor
 {
-    // a change you made, marked on the timeline (settings.json). Text is yours; it's shown in the report like everything else (scrubbed).
+    // a change you made, marked on the timeline (1.6: changes.json - ChangeStore.cs). Text is yours; it's shown in the report like everything else (scrubbed).
     public class ChangeMark
     {
         public string Text, Date;   // Date: "yyyy-MM-ddTHH:mm:ss" (local)
         [System.Web.Script.Serialization.ScriptIgnore] public DateTime When { get { DateTime t; return DateTime.TryParse(Date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out t) ? t : DateTime.MinValue; } }
+        // 1.6: an id (to edit it), a kind (Kinds, or null) and when it was undone (same format as Date; null = still in place)
+        public string Id, Kind, Undone;
+        [System.Web.Script.Serialization.ScriptIgnore] public DateTime? UndoneWhen { get { DateTime t; return Undone != null && DateTime.TryParse(Undone, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out t) ? t : (DateTime?)null; } }
+        [System.Web.Script.Serialization.ScriptIgnore] public string KindName { get { var k = Kinds.FirstOrDefault(x => x[0] == Kind); return k == null ? null : k[1]; } }
+        public static readonly string[][] Kinds = { new[] { "driver", "Driver" }, new[] { "device", "Device" }, new[] { "windows", "Windows update" }, new[] { "bios", "BIOS or RAM" }, new[] { "hardware", "Hardware" }, new[] { "other", "Other" } };
         public static ChangeMark New(string text, DateTime when)
         {
             var t = (text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); if (t.Length > 80) t = t.Substring(0, 80).Trim();
-            return t.Length == 0 ? null : new ChangeMark { Text = t, Date = when.ToString("s", CultureInfo.InvariantCulture) };
+            return t.Length == 0 ? null : new ChangeMark { Text = t, Date = Stamp(when), Id = Guid.NewGuid().ToString("N") };
+        }
+        public static string Stamp(DateTime t) { return t.ToString("s", CultureInfo.InvariantCulture); }
+        // a copy with sound fields, whatever the file said
+        public ChangeMark Fixed()
+        {
+            var n = New(Text, When); if (n == null) return null;
+            n.Date = Date; if (!string.IsNullOrWhiteSpace(Id)) n.Id = Id;
+            n.Kind = Kinds.Any(x => x[0] == Kind) ? Kind : null; n.Undone = UndoneWhen.HasValue ? Stamp(UndoneWhen.Value) : null;
+            return n;
         }
     }
 
@@ -151,7 +165,8 @@ namespace HallowDoctor
             if (changes != null)
             {
                 var from = c.Previous != null ? c.Previous.Time : DateTime.MinValue;
-                c.ChangesBefore = changes.Where(x => x != null && x.When > from && x.When < crash.Time).OrderBy(x => x.When).ToList();
+                var at = DidItHelp.Moment(crash, c.Dump);   // 1.6: when it crashed, not when Windows was back to log it; a change already undone isn't blamed
+                c.ChangesBefore = changes.Where(x => x != null && x.When > from && x.When < at && !(x.UndoneWhen.HasValue && x.UndoneWhen.Value <= at)).OrderBy(x => x.When).ToList();
                 foreach (var m in c.ChangesBefore) c.Lines.Add("It came after you marked \"" + m.Text + "\" (" + Fmt.Date(m.When) + ") - that change alone didn't stop the crashes.");
             }
 

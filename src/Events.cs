@@ -208,7 +208,7 @@ namespace HallowDoctor
         public static Findings Collect(List<LogEvent> all)
         {
             var f = new Findings { EventsRead = all.Count };
-            if (all.Count > 0) f.Oldest = all.Min(e => e.Time);
+            if (all.Count > 0) { var sys = all.Where(e => e.Provider != "Application Error").ToList(); f.Oldest = (sys.Count > 0 ? sys : all).Min(e => e.Time); }   // 1.6: how far the System log goes back (the Application log is another log)
             var crashEvents = new List<LogEvent>();
             var seen = new HashSet<string>();
             foreach (var e in all.OrderBy(x => x.Time))

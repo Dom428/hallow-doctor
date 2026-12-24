@@ -94,7 +94,16 @@ namespace HallowDoctor
             if (marks.Count > 0)
             {
                 sb.AppendLine(); sb.AppendLine("### Changes made (before / after)"); sb.AppendLine();
-                foreach (var m in marks) sb.AppendLine("- " + Fmt.Date(m.When) + ": " + Esc(m.Text) + " - " + Streak.Since(m, f, Fmt.Now));
+                // 1.6: with the verdict - your own words go through the same scrubbing as everything else (at the end)
+                var help = new DidItHelp(f, s.Dumps, h == null ? null : h.StabilityHistory, s.DaysBack, facts, Fmt.Now);
+                foreach (var m in marks)
+                {
+                    var v = help.Judge(m, marks);
+                    sb.AppendLine("- " + (m.When == DateTime.MinValue ? "no date" : Fmt.When(m.When)) + ": " + Esc(m.Text) + (m.KindName != null ? " (" + m.KindName + ")" : "") + (m.UndoneWhen.HasValue ? " - undone " + Fmt.When(m.UndoneWhen) : ""));
+                    if (v.Facts.Length > 0) sb.AppendLine("  - " + v.Facts.Replace(" \u00B7 ", "; ") + ".");
+                    sb.AppendLine("  - Did it help? " + v.Headline + ". " + Esc(v.Text));
+                    foreach (var n in v.Notes) sb.AppendLine("  - " + Esc(n));
+                }
             }
             if (p.Latest != null && !p.Latest.First && p.Latest.Lines.Count > 0)
             {

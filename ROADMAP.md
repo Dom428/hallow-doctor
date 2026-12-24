@@ -1,6 +1,11 @@
 # Hallow Doctor - roadmap
 
-## 1.5 (this version)
+## 1.6 (this version)
+- ~~**"Did it help?"**~~ - done: log a change (text, date, kind; edit, undo, remove), crashes before and since, a verdict from the old
+  crash rate and the date from which a quiet spell means something; marked on the stability chart and listed in the report.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
+## 1.5
 - ~~**Reliability Monitor history**~~ - done: the stability index over the timeline's period as a small chart above the crash
   timeline (one point per day, the day's lowest), blue screens / hard shutdowns marked on the same time axis, in words under it and in
   the report; "no data" said plainly when Windows' Reliability Analysis task has none. Read only (WMI), no admin.
@@ -58,7 +63,7 @@
 - Next steps checklist (Open in Hallow Uninstall; Driver Verifier as text only); scrubbed Markdown report.
 - Family: pipe, status.json (counts only), theme, crash reports, updater, --snap.
 
-## 1.6 - next
+## Next
 - Watch mode: optionally copy the new dump on its own at sign-in (would need the helper as a scheduled task - kept manual for now).
 
 ## Later / ideas

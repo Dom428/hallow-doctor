@@ -54,7 +54,7 @@ namespace HallowDoctor
         public string CdbPath;                 // only if cdb.exe isn't in the usual Windows SDK place
         public string LastUpdateCheck, LastCrashShown;
         public bool WatchCrashes;              // v1.2: the background crash watcher (starts at sign-in) - off by default
-        public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: "before / after" marks on the timeline
+        public List<ChangeMark> Changes = new List<ChangeMark>();   // v1.2: "before / after" marks on the timeline; 1.6: kept in changes.json (ChangeStore.cs), this is a second copy
         public int NoticedDays = 7;            // v1.4: the Event log tab's range (1 / 7 / 30 days; anything else = 7)
         public bool NoticedEverything;         // v1.4: the Event log tab shows everything (off = important only)
         public bool ReportDriverList;          // 1.5: the report gets a driver-list appendix - off by default

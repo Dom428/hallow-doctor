@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.6";
         [STAThread]
         public static int Main(string[] args)
         {
@@ -133,6 +133,7 @@ namespace HallowDoctor
             Current = this; Src = src; S = s ?? new DoctorSettings(); SnapMode = snap;
             Launcher = Paths.TestMode || snap ? (IHelperLauncher)new TestLauncher() : new ElevatedLauncher();
             St.SymbolDownload = S.SymbolDownload; St.DaysBack = S.DaysBack;
+            if (!snap) { ChangeLog = new ChangeStore(ChangeStore.DefaultPath); S.Changes = ChangeLog.Load(S.Marks); if (ChangeLog.Problem != null) Message = ChangeLog.Problem; }   // 1.6
         }
         public bool Busy { get { return Copying || Analysing; } }
         public void Start(string page)
@@ -438,17 +439,45 @@ namespace HallowDoctor
         }
         void StopLiveWatch() { if (live != null) live.Stop(); live = null; if (liveSoon != null) liveSoon.Stop(); }
 
-        public string AddChange(string text)
+        // 1.6: "Did it help?" - the changes you log live in changes.json (ChangeStore), each with a verdict (DidItHelp)
+        public ChangeStore ChangeLog;   // null in --snap mode: nothing is read or written
+        DateTime Clock { get { return SnapMode ? Fmt.Now : DateTime.Now; } }
+        const string NoText = "Type what you changed first, e.g. \"EXPO off\" or \"removed the emulator\".";
+        public DidItHelp Judge() { return new DidItHelp(St.F, St.Dumps, St.H == null ? null : St.H.StabilityHistory, S.DaysBack, Src.Facts, Clock); }
+        // the new list is saved first; only then it's the list on the page
+        string Commit(List<ChangeMark> next)
         {
-            var m = ChangeMark.New(text, SnapMode ? Fmt.Now : DateTime.Now);
-            if (m == null) return "Type what you changed first, e.g. \"EXPO off\" or \"removed the emulator\".";
-            S.Marks.Add(m); S.Save(); Recompute(false); Fire(); return null;
+            if (ChangeLog != null) { var err = ChangeLog.Save(next); if (err != null) return err; }
+            S.Changes = next; S.Save(); Recompute(false); Fire(); return null;
+        }
+        public string AddChange(string text) { return AddChange(text, null, null); }
+        public string AddChange(string text, string when, string kind)
+        {
+            DateTime t; string err; if (string.IsNullOrWhiteSpace(text)) return NoText;
+            if (!ChangeWhen.Parse(when, Clock, out t, out err)) return err;
+            var m = ChangeMark.New(text, t); m.Kind = kind;
+            return Commit(S.Marks.Concat(new[] { m.Fixed() }).ToList());
+        }
+        // undone: null = still in place, "" = undone now, else the date typed
+        public string EditChange(ChangeMark m, string text, string when, string kind, string undone)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return NoText;
+            DateTime t, u = DateTime.MinValue; string err;
+            if (string.IsNullOrWhiteSpace(when)) return "Type when you changed it, like 19 Mar 2026 10:00.";
+            if (!ChangeWhen.Parse(when, Clock, out t, out err)) return err;
+            if (when.Trim() == Fmt.When(m.When)) t = m.When;   // untouched: keep the seconds
+            if (undone != null && !ChangeWhen.Parse(undone, Clock, out u, out err)) return err;
+            if (undone != null && m.UndoneWhen.HasValue && undone.Trim() == Fmt.When(m.UndoneWhen)) u = m.UndoneWhen.Value;
+            if (undone != null && u < t) return "It can't be undone before you made it - check the two dates.";
+            var n = ChangeMark.New(text, t); n.Id = m.Id; n.Kind = kind; n.Undone = undone == null ? null : ChangeMark.Stamp(u);
+            var list = S.Marks.ToList(); int i = list.FindIndex(x => ReferenceEquals(x, m) || (x.Id != null && x.Id == m.Id)); if (i < 0) return "That change isn't in the list any more.";
+            list[i] = n.Fixed(); return Commit(list);
         }
         public void RemoveChange(ChangeMark m, Window owner)
         {
             if (m == null) return;
             if (!SnapMode && !HallowDialog.Confirm(owner, "Remove the mark \"" + m.Text + "\" (" + Fmt.Date(m.When) + ")?", "Only this note is removed - nothing on the PC changes.", "Remove mark", "Keep it", true)) return;
-            S.Marks.RemoveAll(x => x.Text == m.Text && x.Date == m.Date); S.Save(); Recompute(false); Fire();
+            var e = Commit(S.Marks.Where(x => !ReferenceEquals(x, m) && (x.Id != null || m.Id != null ? x.Id != m.Id : x.Text != m.Text || x.Date != m.Date)).ToList()); if (e != null) Say(e);
         }
 
         // ================================================================ v1.4: "What Windows noticed" (the Event log tab) - read only, off the UI thread

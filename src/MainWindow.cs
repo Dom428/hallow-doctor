@@ -13,7 +13,7 @@ using System.Windows.Media;
 
 namespace HallowDoctor
 {
-    public class MainWindow : Window
+    public partial class MainWindow : Window
     {
         readonly Controller C; public bool ClosingForQuit;
         public string Page = "crashes";
@@ -180,7 +180,7 @@ namespace HallowDoctor
             tabs.Children.Add(NavItem("steps", "Next steps", C.Steps.Count(s => !s.Done).ToString()));
             tabs.Children.Add(NavItem("report", "Report", null));
             Grid.SetColumn(tabs, 1); g.Children.Add(tabs);
-            var gear = new ToggleButton { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", IsChecked = Page == "settings", Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            var gear = new SwitchToggle { Content = "Settings", Tag = "icon", Style = Ui.St("Ghost"), Padding = new Thickness(9, 8, 9, 8), ToolTip = "Settings", IsChecked = Page == "settings", Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
             gear.Click += (s, e) => Go("settings");
             System.Windows.Automation.AutomationProperties.SetName(gear, "Settings");
             Grid.SetColumn(gear, 2); g.Children.Add(gear);
@@ -190,7 +190,7 @@ namespace HallowDoctor
         {
             var tb = new TextBlock(); tb.Inlines.Add(new System.Windows.Documents.Run(label));
             if (count != null) tb.Inlines.Add(new System.Windows.Documents.Run("  " + count) { FontWeight = FontWeights.Normal, Foreground = Ui.Res("Muted") });
-            var b = new ToggleButton { Content = tb, Style = Ui.St("Tab"), IsChecked = Page == page };
+            var b = new SwitchToggle { Content = tb, Style = Ui.St("Tab"), IsChecked = Page == page };
             b.Click += (s, e) => Go(page);
             System.Windows.Automation.AutomationProperties.SetName(b, label);
             return b;
@@ -230,10 +230,11 @@ namespace HallowDoctor
             if (C.Loading && f.Incidents.Count == 0) { sp.Children.Add(Wrap("Reading the event log...", "Muted")); return Scroller(sp); }
             if (C.St.H != null) sp.Children.Add(StabilityCard());   // 1.5: Reliability Monitor's history, crashes marked on the same days
             var marks = C.S.Marks.OrderBy(m => m.When).ToList();
+            var verdicts = Verdicts(marks); sp.Children.Add(HelpCard(marks, verdicts));   // 1.6: "Did it help?"
             if (f.Incidents.Count == 0)
             {
                 var ok = new StackPanel(); ok.Children.Add(Ui.Heading("No crashes found")); ok.Children.Add(WrapMuted("Windows' event log has no blue screens or unexpected shutdowns in the last " + C.S.DaysBack + " days" + (f.Oldest.HasValue ? " (it goes back to " + Fmt.Date(f.Oldest) + ")" : "") + "."));
-                foreach (var m in marks.AsEnumerable().Reverse()) { ok.Children.Add(Line()); ok.Children.Add(ChangeRow(m, now)); }
+                foreach (var m in marks.AsEnumerable().Reverse()) { ok.Children.Add(Line()); ok.Children.Add(ChangeRow(m, verdicts)); }
                 sp.Children.Add(Ui.Card(ok));
             }
             else
@@ -242,10 +243,9 @@ namespace HallowDoctor
                 var list = new StackPanel(); list.Children.Add(Ui.Label("TIMELINE - NEWEST FIRST"));
                 var rows = f.Incidents.Select(i => Tuple.Create(i.Time, (object)i)).Concat(marks.Select(m => Tuple.Create(m.When, (object)m))).OrderByDescending(x => x.Item1).ToList();
                 bool firstRow = true;
-                foreach (var r in rows) { if (!firstRow) list.Children.Add(Line()); firstRow = false; list.Children.Add(r.Item2 is Incident ? IncidentRow((Incident)r.Item2) : ChangeRow((ChangeMark)r.Item2, now)); }
+                foreach (var r in rows) { if (!firstRow) list.Children.Add(Line()); firstRow = false; list.Children.Add(r.Item2 is Incident ? IncidentRow((Incident)r.Item2) : ChangeRow((ChangeMark)r.Item2, verdicts)); }
                 sp.Children.Add(Ui.Card(list));
             }
-            sp.Children.Add(MarkCard());
             if (C.S.ShowAppCrashes)
             {
                 var ac = new StackPanel(); ac.Children.Add(Ui.Label("APP CRASHES"));
@@ -322,7 +322,9 @@ namespace HallowDoctor
                 key(Accent.Brush, "stability (1-10)", false);
                 if (marks.Any(m => m.BlueScreen && m.Time >= from)) key(Pal.B("#E05A64"), "blue screen", true);
                 if (marks.Any(m => !m.BlueScreen && m.Time >= from)) key(Pal.B("#E0A030"), "hard shutdown", true);
-                sp.Children.Add(new StabilityChartView(StabilityHistory.Daily(h.StabilityHistory, from, now), marks, from, now));
+                var mine = C.S.Marks.Where(m => m.When >= from && m.When <= now).OrderBy(m => m.When).ToList();   // 1.6
+                if (mine.Count > 0) DiamondKey(legend, "a change you made");
+                sp.Children.Add(new StabilityChartView(StabilityHistory.Daily(h.StabilityHistory, from, now), marks, mine.Select(m => m.When).ToList(), from, now) { ToolTip = mine.Count == 0 ? null : string.Join("\n", mine.Select(m => Fmt.Date(m.When) + ": " + m.Text)) });
             }
             var w = WrapMuted(StabilityHistory.Words(h.StabilityRead, h.StabilityHistory, marks, from, now)); w.Margin = new Thickness(0, inRange.Count > 0 ? 8 : 0, 0, 0); sp.Children.Add(w);
             if (inRange.Count > 0) sp.Children.Add(Ui.Small("Windows' own Reliability Monitor index, the lowest value of each day. Each crash pulls it down; it climbs back slowly over crash-free days."));
@@ -382,44 +384,6 @@ namespace HallowDoctor
                 sp.Children.Add(Note(again ? "arrows-rotate" : drv ? "puzzle-piece" : mark ? "wrench" : wait ? "circle-info" : "check", again || drv || mark ? "#FFB060" : "#8F88A0", line));
             }
         }
-        UIElement ChangeRow(ChangeMark m, DateTime now)
-        {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var ic = Ic("wrench", 15, Ui.Res("Muted")); ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(2, 3, 0, 0); g.Children.Add(ic);
-            var mid = new StackPanel(); Grid.SetColumn(mid, 1);
-            var top = new WrapPanel();
-            top.Children.Add(T("You changed: ", 13.5, "Muted", FontWeights.Normal));
-            var tt = new TextBlock { Text = m.Text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Res("Text"), TextWrapping = TextWrapping.Wrap }; top.Children.Add(tt);
-            mid.Children.Add(top);
-            var meta = WrapMuted(Fmt.When(m.When) + " \u00B7 " + Streak.Since(m, C.St.F, now)); meta.Margin = new Thickness(0, 3, 12, 0); mid.Children.Add(meta);
-            g.Children.Add(mid);
-            var rm = Ui.IconBtn("Remove", "Remove this mark (asks first)", () => C.RemoveChange(m, this)); rm.Foreground = Ui.Res("Muted"); rm.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(rm, 2); g.Children.Add(rm);
-            return g;
-        }
-        UIElement MarkCard()
-        {
-            var sp = new StackPanel(); sp.Children.Add(Ui.Label("BEFORE / AFTER"));
-            var s = WrapMuted("Changed something to stop the crashes? Mark it here - it goes on the timeline, and Hallow Doctor counts the crash-free days since."); s.Margin = new Thickness(0, -4, 0, 10); sp.Children.Add(s);
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 460 });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var hold = new Grid();
-            var box = new TextBox { Style = Ui.St("Field"), MaxLength = 80 };
-            System.Windows.Automation.AutomationProperties.SetName(box, "What you changed");
-            var hint = new TextBlock { Text = "e.g. EXPO off, removed the emulator", Foreground = Ui.Res("Muted"), FontSize = 12.5, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-            box.TextChanged += (o, e) => hint.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            hold.Children.Add(box); hold.Children.Add(hint);
-            g.Children.Add(hold);
-            Action add = () => { var err = C.AddChange(box.Text); if (err != null) C.Say(err); };
-            box.KeyDown += (o, e) => { if (e.Key == Key.Enter) { e.Handled = true; add(); } };
-            var b = Ui.Ghost("Mark change", "Adds it to the timeline with today's date", add); b.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(b, 1); g.Children.Add(b);
-            sp.Children.Add(g);
-            return Ui.Card(sp);
-        }
-
         // ================================================================ Dumps
         UIElement DumpsPage()
         {
@@ -864,7 +828,7 @@ namespace HallowDoctor
         }
         static ToggleButton Pill(string text, bool on, Action click)
         {
-            var b = new ToggleButton { Content = text, Style = Ui.St("Pill"), IsChecked = on };
+            var b = new SwitchToggle { Content = text, Style = Ui.St("Pill"), IsChecked = on };
             b.Click += (s, e) => click();
             return b;
         }

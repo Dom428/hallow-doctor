@@ -69,6 +69,10 @@ namespace HallowDoctor.Tests
                 WindowsNoticed();
                 ReliabilityHistory();   // tests\ReliabilityTests.cs (1.5)
                 DriverListAppendix();
+                HelpMath();   // tests\DidItHelpTests.cs (1.6)
+                HelpVerdicts();
+                HelpStore();
+                HelpPageAndReport();
                 LiveCdb();
             }
             catch (Exception e) { fail++; Console.WriteLine("FAIL exception: " + e); }

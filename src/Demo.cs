@@ -192,7 +192,22 @@ namespace HallowDoctor
 
         // v1.2: two changes marked on the timeline (EXPO off before the last crash, the emulator removed after it), and the last crash as
         // the one the watcher noticed
-        public static List<ChangeMark> Changes() { return new List<ChangeMark> { ChangeMark.New("Turned EXPO off", D(19, 10, 0)), ChangeMark.New("Removed the VirtuaBox emulator", D(22, 11, 30)) }; }
+        public static List<ChangeMark> Changes() { return new List<ChangeMark> { Change("Turned EXPO off", D(19, 10, 0), "bios"), Change("Removed the VirtuaBox emulator", D(22, 11, 30), "driver") }; }
+        static ChangeMark Change(string text, DateTime when, string kind) { var m = ChangeMark.New(text, when); m.Kind = kind; return m; }
+        // 1.6: another made-up history for "Did it help?": a crash every few days in January and February, a memory setting tried and
+        // undone, a new graphics driver that changed nothing, and an unused Wi-Fi card switched off - quiet since then
+        public static List<Incident> HelpCrashes()
+        {
+            var l = new List<Incident>(); var codes = new uint[] { 0x3B, 0xA, 0x3B, 0x1A, 0x50, 0x3B }; int i = 0;
+            foreach (var h in new[] { 9 * 24 + 20, 12 * 24 + 15, 14 * 24 + 22, 18 * 24 + 19, 20 * 24 + 13, 23 * 24 + 21, 27 * 24 + 18, 29 * 24 + 23, 33 * 24 + 16, 36 * 24 + 20, 38 * 24 + 12, 42 * 24 + 21, 45 * 24 + 17, 48 * 24 + 22 })
+                l.Add(new Incident { Time = new DateTime(2026, 1, 1).AddHours(h), BlueScreen = true, Code = codes[i++ % codes.Length], Has1001 = true, Has41 = true });
+            return l;
+        }
+        public static List<ChangeMark> HelpChanges()
+        {
+            var ram = Change("Lowered the RAM speed to 5600", new DateTime(2026, 1, 20, 18, 0, 0), "bios"); ram.Undone = ChangeMark.Stamp(new DateTime(2026, 1, 31, 12, 0, 0));
+            return new List<ChangeMark> { ram, Change("Installed the newest graphics driver", new DateTime(2026, 2, 4, 9, 30, 0), "driver"), Change("Switched off the unused Wi-Fi card", new DateTime(2026, 2, 19, 11, 0, 0), "device") };
+        }
         public static NewCrash Fresh() { return new NewCrash { Time = D(22, 2, 38), EventTime = D(22, 2, 38), BlueScreen = true, Code = 0x7E }; }
 
         // ---------------------------------------------------------------- v1.3 (--snap only: added by the snapshots that show them)

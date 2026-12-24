@@ -7,6 +7,23 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.6: "Did it help?"
+
+- **Did it help?** (a card on the Crashes page, under the stability chart) - log what you changed to stop the crashes: a short text,
+  when (empty = now, or an earlier date such as *19 Mar 2026 10:00* or *yesterday 18:00*) and, if you like, the kind (driver, device,
+  Windows update, BIOS or RAM, hardware, other). Edit it, mark it undone (with a date) or remove it. The marks from 1.2 - 1.5 are kept.
+- For each change: the crashes in the same number of days before it, the crashes since, the days without one now, and a **verdict in
+  plain words** from how often the PC crashed before - *"Too early to say - at your old rate a quiet spell this long happens by chance
+  about 1 in 3 times. If there's still no crash on 9 Jun, it means something"*, *"Looks like it helped"*, *"Still crashing after it -
+  this wasn't the whole cause"*, *"Fewer crashes, but not gone"*, *"A different crash since"* (compared by code and driver).
+- It says so when it can't know: too few crashes before, records that don't reach back far enough, or **two changes with no crash
+  between them** (it can't tell which one helped). For an undone change it compares the time with it and without it. Days on which
+  Windows' Reliability Monitor recorded nothing (the PC was probably off) aren't counted, where that data is complete.
+- Your changes are marked on the stability chart (a diamond) and the report lists them with their verdicts, scrubbed like the rest.
+- Kept only on this PC in `changes.json`, saved in one step with the version before it as `.bak`; a damaged file is set aside and you're
+  told. Hallow Doctor only compares - it never changes a device, driver or Driver Verifier setting.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
 ## What's new in 1.5: stability history and a driver list for forums
 
 - **Reliability Monitor history**: a small chart on the Crashes page, right above the timeline - Windows' own stability index
@@ -144,7 +161,7 @@ Cleaner wording: Hallow's own names on everyday screens; what powers it is under
   0x3B, 0x4E, 0x50, 0x7A, 0x7B, 0x7E, 0x7F, 0x8E, 0x9F, 0xA0, 0xBE, 0xC2, 0xC4, 0xC5, 0xD1, 0xE2, 0xED, 0xEF, 0xF4, 0xFC, 0x101,
   0x109, 0x116, 0x117, 0x119, 0x124, 0x133, 0x139, 0x13A, 0x154; `0x1000007E`-style codes are normalised). App crashes
   (Application 1000) are optional. Since 1.5 a small chart of Windows' stability index sits above the timeline, the crashes marked
-  on the same days.
+  on the same days. Since 1.6 *Did it help?* gives each change you log a before / after count and a verdict.
 - **Dumps** - *Copy crash dumps* copies `C:\Windows\Minidump\*.dmp` to `%LOCALAPPDATA%\HallowDoctor\dumps` through the elevated
   helper (one UAC prompt, only when you click). If `cdb.exe` (Windows SDK Debugging Tools) is installed, each dump is analysed:
   `cdb -z <dump> -y <symbols> -c "!analyze -v; .echo HALLOW_LM_BEGIN; lm n; .echo HALLOW_LM_END; q"` - read only, below-normal
@@ -225,7 +242,7 @@ elevation with a *different* admin account isn't supported (that account's `%LOC
   `hardware` / `power` / `recent` / `none`), `confidence`, `wheaErrors`, `memTest` (`pass` / `fail` / `none`), `healthWarnings`,
   `openSteps`, `loading`, `busy`, `look`, `lastCrash`, since 1.2 `watching`, `newCrash`, `crashFreeDays`, `changesMarked`, and
   since 1.4 `eventLogRead`, `eventLogGroups`, `eventLogImportant`. Never a driver, dump, code, path, name, event message or the
-  text of a change mark. `watch.json` (same folder) holds the watcher's times only.
+  text of a change you logged. `changes.json` (same folder, 1.6) holds those changes; no other Hallow app reads it. `watch.json` (same folder) holds the watcher's times only.
 - `theme.json` light / dark + the Hallow accent (own accent: sky blue `#8EC5F2`); crash reports in `%APPDATA%\HallowDoctor\crashes`
   with paths and registry keys scrubbed; updates from GitHub releases of `Dom428/hallow-doctor` (asks first, checks SHA-256).
 - Per-monitor DPI v2 manifest (`asInvoker`); icons from the siblings' `Icons.g.cs` (`tools\gen-icons.ps1`); app icon
@@ -263,6 +280,9 @@ Hallow Uninstall* looks for `%LOCALAPPDATA%\Programs\Hallow Uninstall\HallowUnin
 - **Stability history** (1.5) is only what Windows' Reliability Analysis task kept, as far back as it kept it (sometimes nothing); the chart
   shows the lowest value of each day, so a crash's dip shows on the day after when it came late at night. The index is Windows' own
   weighting of failures, not a measurement of the hardware.
+- **Did it help?** (1.6) is arithmetic, not proof: it takes the crashes before a change as your PC's usual rate and asks how often luck
+  alone would give the same quiet spell (under 1 in 20 = "looks like it helped"). Crashes within 12 hours count as one spell. Playing
+  less, or using the PC differently, can look like a fix; crashes older than the period in Settings aren't counted.
 - **The driver list** (1.5) calls a driver third-party when its provider isn't Microsoft; a maker's driver shipped through Windows
   Update still counts as third-party. Personal device names are recognised by kind and wording - check the list before you post it.
 - **The Event log tab's words** are general explanations of what that source / id usually means, not a diagnosis of this PC; a
@@ -296,7 +316,7 @@ file in the test folder, no admin prompt) and the memory-dump copy (a fake `MEMO
 EventRecord-like entries through a fake source - the real logs are never read in tests: grouping per service / app / disk and by
 similar text, counts and first / last times, the same event in two logs counted once, notes left out, the explanation table and its
 noise, the filters and search, incremental reads / a longer range / a cleared log / the per-log cap, the scrubbed export, reading off
-the window's thread, status.json with counts only, older settings files), and since 1.5 the stability history (made-up rows: parsing, one point per day, the words, "no data", the chart layout - points, marks on the same axis, shared marks, gaps, dates - the view drawn off screen, the Crashes page) and the driver list (made-up `Win32_PnPSignedDriver` rows: third-party vs Windows' own, grouping, personal names / MACs / serial-like strings taken out, no ids in the appendix, scrubbing, the switches and settings). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
+the window's thread, status.json with counts only, older settings files), and since 1.5 the stability history (made-up rows: parsing, one point per day, the words, "no data", the chart layout - points, marks on the same axis, shared marks, gaps, dates - the view drawn off screen, the Crashes page) and the driver list (made-up `Win32_PnPSignedDriver` rows: third-party vs Windows' own, grouping, personal names / MACs / serial-like strings taken out, no ids in the appendix, scrubbing, the switches and settings), and since 1.6 "Did it help?" (the chance arithmetic, every verdict on made-up crashes, few / no crashes before, two changes at once, undone changes, short records, days the PC was off, same or another cause, typed dates, `changes.json` saved in one step / damaged / locked / from a newer version, the page, the chart marks, the report scrubbed). The fixtures describe an invented PC: every third-party driver (VirtuaBox, GuardRail,
 PacketShield, TunnelLink, EchoWave, Keyline Gear), time, address and path is fictional.
 
 An optional live check runs cdb read-only on a real dump with local symbols only. It is off by default and never part of the normal

@@ -57,6 +57,13 @@ namespace HallowDoctor
                     Shot(dir, "report-drivers-" + tag, wide, h, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.Recompute(false); c.ReadDrivers(); });
                     Shot(dir, "report-drivers-full-" + tag, wide, 0, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.Recompute(false); c.ReadDrivers(); });
                     Shot(dir, "report-alldrivers-full-" + tag, wide, 0, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.S.ReportAllDrivers = true; c.Recompute(false); c.ReadDrivers(); });
+                    // 1.6: "Did it help?" - a longer history with four verdicts, two changes with no crash in between, a change being edited, nothing logged yet
+                    Action<Controller> hist = c => { c.St.F.Incidents = Demo.HelpCrashes(); c.St.F.Oldest = new DateTime(2025, 12, 20); c.St.Dumps.Clear(); c.St.DumpFiles.Clear(); c.S.Changes = Demo.HelpChanges(); c.Recompute(true); };
+                    Shot(dir, "didithelp-" + tag, wide, 0, w => w.Go("crashes"), true, hist);
+                    Shot(dir, "didithelp-which-" + tag, wide, h, w => w.Go("crashes"), true, c => { hist(c); c.AddChange("Updated the BIOS", "1 Mar 2026 20:00", "bios"); });
+                    Shot(dir, "didithelp-edit-" + tag, wide, h + 200, w => { w.StartEdit(w.LoggedChanges.Last()); w.EditingChange.Undone = true; w.EditingChange.UndoneWhen = "31 Feb"; w.EditingChange.Error = ChangeWhen.Help; w.Go("crashes"); }, true, hist);
+                    Shot(dir, "didithelp-empty-" + tag, wide, h, w => w.Go("crashes"), true, c => { c.S.Changes = new System.Collections.Generic.List<ChangeMark>(); c.Recompute(false); });
+                    Shot(dir, "didithelp-report-" + tag, wide, 0, w => w.Go("report"), true, hist);
                 }
                 foreach (var wide in new[] { (int)CrashToast.W, 300 }) Toast(dir, "toast-" + look + "-" + wide, wide);
                 // v1.3.1: Hallow Doctor's own dialog (no more Windows message boxes) over the page, normal and narrow, and on its own

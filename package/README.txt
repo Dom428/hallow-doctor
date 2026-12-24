@@ -1,4 +1,14 @@
-HALLOW DOCTOR 1.5 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.6 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.6 - DID IT HELP?
+- DID IT HELP?: changed something to stop the crashes? Log it on the Crashes page - what, when (today or earlier) and which kind.
+  Hallow Doctor counts the crashes before and since and tells you in plain words: "Too early to say" (with the date from which a
+  quiet spell means something), "Looks like it helped" or "Still crashing after it - this wasn't the whole cause".
+- It says so when it can't know: too few crashes before, or two changes with no crash between them. You can edit a change, mark it
+  undone or remove it. The marks you made before are kept.
+- Your changes are marked on the stability chart and listed in the report (personal details removed, like the rest).
+- Everything stays on this PC, and Hallow Doctor never changes a device or driver itself.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
 
 WHAT'S NEW IN 1.5 - STABILITY HISTORY AND A DRIVER LIST
 - STABILITY HISTORY: the Crashes page shows Windows' own stability index (Reliability Monitor, 1-10) as a small chart right above
