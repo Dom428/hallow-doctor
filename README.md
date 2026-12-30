@@ -7,6 +7,11 @@ and RAM speed - into one window, and says what the crashes have in common.
 Part of the Hallow family: a normal window (no tray icon), C# 5 / WPF on .NET Framework 4.8, built with the compiler that ships with
 Windows. Optional (off by default): a small background crash watcher with no window and no tray icon.
 
+## What's new in 1.7: a new look
+
+- Neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the name), Settings at its
+  bottom. A small number on an icon means something needs a look: a health warning, the event log, open steps. Nothing else changed.
+
 ## What's new in 1.6: "Did it help?"
 
 - **Did it help?** (a card on the Crashes page, under the stability chart) - log what you changed to stop the crashes: a short text,

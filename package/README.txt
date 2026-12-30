@@ -1,4 +1,8 @@
-HALLOW DOCTOR 1.6 - a crash and PC-health checkup in plain words
+HALLOW DOCTOR 1.7 - a crash and PC-health checkup in plain words
+
+WHAT'S NEW IN 1.7 - A NEW LOOK
+- Neutral black or clean white, rounder corners, and the pages as icons in a slim bar on the left (hover for the name). A small
+  number on an icon means something needs a look. Nothing else changed.
 
 WHAT'S NEW IN 1.6 - DID IT HELP?
 - DID IT HELP?: changed something to stop the crashes? Log it on the Crashes page - what, when (today or earlier) and which kind.

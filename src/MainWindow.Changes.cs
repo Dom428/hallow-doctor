@@ -29,12 +29,12 @@ namespace HallowDoctor
                 case "helped": return Chip("Looks good", "#6ED28C", "#6ED28C", 0x24);
                 case "undone-helped": return Chip("Seemed to help", "#6ED28C", "#6ED28C", 0x24);
                 case "which": return Chip("Something helped", "#FFB060", "#E0A030", 0x2A);
-                case "early": return Chip("Too early", "#8F88A0", "#8F88A0", 0x26);
+                case "early": return Chip("Too early", "#8F959F", "#8F959F", 0x26);
                 case "fewer": return Chip("Fewer crashes", "#FFB060", "#E0A030", 0x2A);
                 case "different": return Chip("Different crash", "#FFB060", "#E0A030", 0x2A);
                 case "still": case "undone-still": return Chip("Still crashing", "#E05A64", "#E05A64", 0x2A);
                 case "more": return Chip("More crashes", "#E05A64", "#E05A64", 0x2A);
-                default: return Chip("Can't tell", "#8F88A0", "#8F88A0", 0x26);
+                default: return Chip("Can't tell", "#8F959F", "#8F959F", 0x26);
             }
         }
         static string DateOf(ChangeMark m) { return m.When == DateTime.MinValue ? "no date" : Fmt.When(m.When); }

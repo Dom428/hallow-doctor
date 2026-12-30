@@ -25,14 +25,14 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Hallow Doctor")]
 [assembly: AssemblyCompany("Hallow")]
 [assembly: AssemblyDescription("A crash and PC-health checkup in plain words")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
 
 namespace HallowDoctor
 {
     public static class Program
     {
-        public const string Version = "1.6";
+        public const string Version = "1.7";
         [STAThread]
         public static int Main(string[] args)
         {

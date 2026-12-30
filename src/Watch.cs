@@ -328,7 +328,7 @@ namespace HallowDoctor
             row.Children.Add(go);
             var later = Ui.Ghost("Not now", "It waits in Hallow Doctor until you look", dismiss); later.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(later);
             sp.Children.Add(row);
-            var b = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 14, 18, 16), Child = sp, Cursor = Cursors.Hand };
+            var b = new Border { Background = Ui.Res("Panel"), BorderBrush = Ui.Res("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 14, 18, 16), Child = sp, Cursor = Cursors.Hand };
             b.MouseLeftButtonUp += (s, e) => { if (e.OriginalSource is TextBlock || e.OriginalSource == b) { if (open != null) open(); } };
             return b;
         }

@@ -972,6 +972,20 @@ namespace HallowDoctor.Tests
             win.EvSearch = "photoeditor"; win.Rebuild();
             var texts = FindAll<TextBlock>(win.Content as DependencyObject).Select(t => t.Text).ToList();
             Ok(texts.Any(t => t == "photoeditor.exe stopped responding") && !texts.Any(t => t == "A USB device disconnected"), "the search narrows the list");
+            // 1.7: every page has its icon in the bar on the left, all of them show at the smallest window, and a badge only where something needs a look
+            {
+                var png = Path.Combine(Dir, "rail.png"); double last = 0, room = 0; bool icons = false; string names = "", badges = "";
+                Snap.Save(win, png, win.MinWidth, win.MinHeight - 40, v =>
+                {
+                    var rail = FindAll<Rail>(v).First(); rail.Fit(); rail.UpdateLayout(); room = rail.ActualHeight - rail.End.ActualHeight;
+                    var ps = rail.Pages.Children.OfType<RailButton>().ToList(); var bs = ps.Concat(rail.End.Children.OfType<RailButton>()).ToList();
+                    icons = bs.All(b => b.Icon != null) && bs.Select(b => (string)b.Tag).OrderBy(x => x).SequenceEqual(Controller.Pages.Where(x => x != "new").OrderBy(x => x));
+                    names = string.Join(",", bs.Select(b => (string)b.Content)); badges = string.Join(",", bs.Where(b => b.Badge != "").Select(b => (string)b.Tag)); last = ps.Last().TranslatePoint(new Point(0, ps.Last().ActualHeight), rail).Y;
+                });
+                File.Delete(png);
+                Ok(icons && names == "Crashes,Dumps,Patterns,Health,Event log,Next steps,Report,Settings" && last > 100 && last <= room, "1.7 rail: every page has an icon and fits at the smallest window (" + Math.Round(last) + " of " + Math.Round(room) + ")");
+                Ok(badges.Contains("events") && !badges.Contains("crashes") && !badges.Contains("dumps"), "1.7 rail: badges only for what needs a look (" + badges + ")");
+            }
             win.ClosingForQuit = true; win.Close();
 
             // settings: safe defaults, older settings files load

@@ -52,6 +52,7 @@ namespace HallowDoctor
                     Shot(dir, "events-search-" + tag, wide, h, w => { w.EvSearch = "photoeditor"; w.Go("events"); }, true, c => c.LoadNoticedNow());
                     Shot(dir, "events-empty-" + tag, wide, h, w => w.Go("events"), true, c => { c.Src.Logs = new FakeLogSource(); c.LoadNoticedNow(); });
                     // 1.5: Reliability Monitor history next to the timeline (and when Windows has no data), the report's driver-list appendix
+                    Shot(dir, "message-" + tag, wide, h, w => w.Go("health"), true, c => c.Message = "Report saved.");   // 1.7: the message line on top
                     Shot(dir, "crashes-nostability-" + tag, wide, h, w => w.Go("crashes"), true, c => { c.St.H.StabilityHistory.Clear(); c.St.H.Stability = null; });
                     Shot(dir, "crashes-30days-" + tag, wide, h, w => w.Go("crashes"), true, c => { c.S.DaysBack = 30; c.Recompute(false); });
                     Shot(dir, "report-drivers-" + tag, wide, h, w => w.Go("report"), true, c => { c.S.ReportDriverList = true; c.Recompute(false); c.ReadDrivers(); });

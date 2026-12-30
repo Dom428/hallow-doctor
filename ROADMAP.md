@@ -1,6 +1,10 @@
 # Hallow Doctor - roadmap
 
-## 1.6 (this version)
+## 1.7 (this version)
+- A new look (Graphite): neutral black or clean white, rounder corners, the pages as icons in a slim bar on the left (`Rail.cs`, hover
+  for the name) with badges only for what needs a look. No change in what it does.
+
+## 1.6
 - ~~**"Did it help?"**~~ - done: log a change (text, date, kind; edit, undo, remove), crashes before and since, a verdict from the old
   crash rate and the date from which a quiet spell means something; marked on the stability chart and listed in the report.
 - Switches, tabs and option buttons work for screen readers and other accessibility tools.
